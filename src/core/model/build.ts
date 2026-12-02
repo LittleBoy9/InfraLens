@@ -6,10 +6,11 @@
 import type { HclAttribute, HclBlock } from '../parser/hcl'
 import type { Category } from './catalog'
 import type { PlannedChange } from './change'
-import { detectFormat } from '../adapters/detect'
+import { detectFormat, isYamlName } from '../adapters/detect'
 import { terraformAdapter } from '../adapters/terraform'
 import { composeAdapter } from '../adapters/compose'
 import { dockerfileAdapter } from '../adapters/dockerfile'
+import { kubernetesAdapter } from '../adapters/kubernetes'
 import { tfplanAdapter } from '../adapters/tfplan'
 
 export interface SourceFile {
@@ -17,7 +18,7 @@ export interface SourceFile {
   content: string
 }
 
-export type Format = 'terraform' | 'compose' | 'dockerfile' | 'tfplan'
+export type Format = 'terraform' | 'compose' | 'dockerfile' | 'kubernetes' | 'tfplan'
 
 /** Terraform-shaped nodes (HCL or plan JSON): addresses as ids, "read" data sources */
 export const isTerraformFamily = (f: Format) => f === 'terraform' || f === 'tfplan'
@@ -88,6 +89,8 @@ export interface InfraNode {
   change?: PlannedChange
   /** build-order dependencies when they differ from `deps` (a planned delete waits for its former users) */
   applyAfter?: string[]
+  /** source lines (1-based, in `file`) whose values must never be shown, e.g. Kubernetes Secret data */
+  maskLines?: number[]
 }
 
 
@@ -121,12 +124,14 @@ export const VERBS: Record<Format, Verbs> = {
   compose: { upCmd: 'docker compose up', downCmd: 'docker compose down', upLabel: 'Simulate up', downLabel: 'Down', doing: 'Starting', undoing: 'Removing', noun: 'containers, networks & volumes' },
   tfplan: { upCmd: 'tofu apply plan.out', downCmd: '', upLabel: 'Simulate apply', downLabel: '', doing: 'Applying', undoing: 'Undoing', noun: 'planned changes' },
   dockerfile: { upCmd: 'docker build', downCmd: 'docker image rm', upLabel: 'Simulate build', downLabel: 'Remove', doing: 'Building', undoing: 'Removing', noun: 'build stages' },
+  kubernetes: { upCmd: 'kubectl apply -f .', downCmd: 'kubectl delete -f .', upLabel: 'Simulate apply', downLabel: 'Delete', doing: 'Applying', undoing: 'Deleting', noun: 'objects' },
 }
 
 export const FORMAT_LABEL: Record<Format, string> = {
   terraform: 'Terraform / OpenTofu',
   compose: 'Docker Compose',
   dockerfile: 'Dockerfile',
+  kubernetes: 'Kubernetes',
   tfplan: 'Terraform / OpenTofu plan JSON',
 }
 
@@ -159,17 +164,17 @@ export const stripBom = (s: string) => (s.charCodeAt(0) === 0xfeff ? s.slice(1) 
 
 export function buildProject(input: SourceFile[], chosenRoot?: string): Project {
   const files = input.map((f) => (f.content.charCodeAt(0) === 0xfeff ? { path: f.path, content: stripBom(f.content) } : f))
-  const byFormat: Record<Format, SourceFile[]> = { terraform: [], compose: [], dockerfile: [], tfplan: [] }
+  const byFormat: Record<Format, SourceFile[]> = { terraform: [], compose: [], dockerfile: [], kubernetes: [], tfplan: [] }
   const extras: SourceFile[] = [] // .tfvars, .env …
   const langs = new Map<string, ReturnType<Project['langOf']>>()
   for (const f of files) {
     const fmt = detectFormat(f)
     if (fmt) {
       byFormat[fmt].push(f)
-      langs.set(f.path, fmt === 'terraform' ? 'hcl' : fmt === 'compose' ? 'yaml' : fmt === 'dockerfile' ? 'dockerfile' : 'text')
+      langs.set(f.path, fmt === 'terraform' ? 'hcl' : fmt === 'dockerfile' ? 'dockerfile' : fmt === 'tfplan' ? 'text' : 'yaml')
     } else {
       extras.push(f)
-      langs.set(f.path, /\.tfvars$/.test(f.path) ? 'hcl' : 'text')
+      langs.set(f.path, /\.tfvars$/.test(f.path) ? 'hcl' : isYamlName(f.path) ? 'yaml' : 'text')
     }
   }
 
@@ -228,10 +233,15 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
           envFiles: extras.filter((f) => /(^|\/)\.env$/.test(f.path)),
           // lets services that `build:` a folder link to the Dockerfile in it
           dockerfiles: byFormat.dockerfile.map((f) => f.path),
+          // files an include: / extends.file / env_file may point at
+          extraFiles: extras,
         }),
       byFormat.compose,
     )
   }
+
+  // Kubernetes: all manifests together (a Service in one file selects a Deployment in another)
+  if (byFormat.kubernetes.length) merge('kubernetes', () => kubernetesAdapter(byFormat.kubernetes), byFormat.kubernetes)
 
   // drop deps to nodes that do not exist (e.g. a Dockerfile that wasn't uploaded)
   for (const n of nodes.values()) {
@@ -328,6 +338,11 @@ export function nodeLabel(project: Project, id: string): string {
   const n = project.nodes.get(id)
   if (!n || isTerraformFamily(n.format)) return displayAddr(id)
   if (n.format === 'dockerfile') return `${n.file} › ${n.kind === 'output' ? 'final image' : n.name}`
+  if (n.format === 'kubernetes') {
+    // k8s.<namespace>.<Kind>.<name> (namespaced) or k8s.<Kind>.<name> (cluster-scoped)
+    const ns = /^k8s\.([a-z0-9][a-z0-9-]*)\.[A-Z]/.exec(n.id)?.[1]
+    return `${n.type} ${ns && ns !== 'default' ? `${ns}/` : ''}${n.name}`
+  }
   const kind = n.id.replace(/^.*\//, '').split('.')[0]
   return kind === 'host' ? 'host' : `${kind} ${n.name}`
 }

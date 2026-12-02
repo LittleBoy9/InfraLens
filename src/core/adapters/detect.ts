@@ -18,6 +18,7 @@ export function detectFormat(f: SourceFile): Format | undefined {
     if (/^(docker-)?compose([.-][\w.-]+)?\.ya?ml$/.test(name)) return 'compose'
     // any other YAML whose top level has a `services:` map and isn't K8s / CI
     if (/^services\s*:/m.test(f.content) && !/^(apiVersion|kind|jobs|on|stages)\s*:/m.test(f.content)) return 'compose'
+    if (isKubernetesYaml(f.path, f.content)) return 'kubernetes'
   }
   return undefined
 }
@@ -27,6 +28,29 @@ const NOISE_JSON = /(^|[\\/])(package(-lock)?|composer|tsconfig[\w.-]*|jsconfig|
 
 /** a .json upload that could be a `tofu show -json` plan or state */
 export const isPlanJsonCandidate = (p: string) => /\.json$/i.test(p) && !NOISE_JSON.test(p)
+
+// tool config files that look like manifests (apiVersion + kind) but are never applied to a cluster
+const NOT_MANIFEST_NAME = /^(chart|values([.-][\w.-]+)?|kustomization|skaffold|kind-config|k3d[\w.-]*|\.gitlab-ci|\.pre-commit-config)\.ya?ml$/i
+const NOT_MANIFEST_KIND = /^(Config|Kustomization|Component|Chart)$/
+const NOT_MANIFEST_API = /^(kustomize\.config\.k8s\.io|skaffold|kind\.x-k8s\.io|k3d\.io|ctlptl\.dev)\b/
+
+/**
+ * Kubernetes manifest: some YAML document has a top-level `apiVersion:` and `kind:`.
+ * Chart.yaml / values.yaml, kubeconfig (`kind: Config`), Kustomize and tool configs are not
+ * manifests. Helm templates (`{{ }}`) are claimed so the adapter can say they aren't rendered.
+ */
+export function isKubernetesYaml(path: string, content: string): boolean {
+  if (NOT_MANIFEST_NAME.test(base(path))) return false
+  // `.github/workflows/*.yml` etc. never have apiVersion/kind, but be explicit
+  if (/(^|\/)\.github\//.test(path.replace(/\\/g, '/'))) return false
+  const kinds = [...content.matchAll(/^kind\s*:\s*['"]?([^\s'"#]*)/gm)].map((m) => m[1])
+  const apis = [...content.matchAll(/^apiVersion\s*:\s*['"]?([^\s'"#]*)/gm)].map((m) => m[1])
+  if (!kinds.length || !apis.length) return false
+  const helm = /\{\{[\s\S]*?\}\}/.test(content)
+  if (!helm && kinds.every((k) => NOT_MANIFEST_KIND.test(k))) return false
+  if (!helm && apis.every((a) => NOT_MANIFEST_API.test(a))) return false
+  return true
+}
 
 /** File names worth reading from an upload */
 export const WANTED_FILE = (p: string) =>
