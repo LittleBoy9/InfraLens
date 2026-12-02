@@ -1,8 +1,8 @@
-import JSZip from 'jszip'
 import type { SourceFile } from '../../core/model/build'
 
 /** zip the generated files under <name>/ and hand them to the browser as a download */
 export async function downloadZip(files: SourceFile[], name: string) {
+  const { default: JSZip } = await import('jszip') // only needed on click, keep it out of the builder chunk
   const zip = new JSZip()
   const root = zip.folder(name || 'app')!
   for (const f of files) root.file(f.path, f.content)
