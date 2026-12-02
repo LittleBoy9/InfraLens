@@ -99,6 +99,28 @@ entries for common AWS/Azure/GCP/K8s types, regex `RULES` for the long tail
   container; `layoutBest('AUTO')` lays out both directions and keeps the one
   that fits the canvas at a larger zoom (DOWN must win by >10%).
 
+## Checks (`checks/`)
+
+Static security / best-practice hints: `runChecks(project) → Finding[]`
+(`{ id, ruleId, severity: high|medium|low, nodeId, title, why, fix, file, line? }`),
+plus `issuesByNode` / `countBySeverity` for the UI.
+
+- Rules are data: `{ id, format, severity, title, why, fix, check(project) → Hit[] }`
+  in `terraform.ts`, `compose.ts`, `dockerfile.ts`; a `Hit` may override any text
+  or the severity (e.g. port 22 = high, 8080 = medium). `runChecks` skips rules
+  whose format isn't present and swallows a rule's exception.
+- **Only literal values fire.** Expressions/references (`var.x`, `${VAR}`, `$ARG`)
+  are never evaluated, so never flagged. Terraform rules read node
+  `attributes`/`blocks`; Compose and Dockerfile rules re-read `project.files`
+  (adapter attributes are masked/truncated) and map back to the adapter's ids.
+- Secret detection (`secrets.ts`) builds on `looksSecret` but is stricter
+  (`auth`-only names and metadata like `password_length`, `*_FILE` don't count).
+- Attach a finding to the node the user sees: e.g. an `aws_s3_bucket_acl` hit
+  goes on the bucket it references (with the acl's file/line).
+- Adding a rule: add a row + check, positive AND negative tests in
+  `checks.test.ts`. The expected findings on the four samples are pinned there;
+  a new hit on a sample must be genuinely warranted.
+
 ## Tests
 
 `model/build.test.ts` pins sample node counts, waves and key deps;

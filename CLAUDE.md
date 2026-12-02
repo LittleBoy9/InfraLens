@@ -50,7 +50,7 @@ No Tailwind, no CSS-in-JS: plain CSS files with design tokens.
 ```
 src/
   main.tsx, App.tsx        screen switch: landing | viewer (Workspace) | builder
-  core/                    pure TS, NO React — parser, adapters, graph model, layout (see src/core/CLAUDE.md)
+  core/                    pure TS, NO React — parser, adapters, graph model, layout, checks/ (security hints) (see src/core/CLAUDE.md)
   features/
     landing/               Landing.tsx, HeroDemo.tsx (animated code→diagram demo), landing.css
     viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, diagram/ (React Flow canvas)
@@ -77,6 +77,8 @@ Dependency direction is one-way: `core` ← `components`/`lib` ← `features` �
 4. **`layoutBest(view, 'AUTO' | 'RIGHT' | 'DOWN')`** → ELK positions.
 5. `features/viewer/diagram/Diagram.tsx` renders with React Flow; `Workspace`
    drives selection, search, simulation (`SimBar`) and `DetailsPanel`.
+6. **`runChecks(project)`** (`core/checks`) → security findings, shown as node
+   badges, the Overview "Issues" list and per-node cards (`viewer/Issues.tsx`).
 
 Edge direction everywhere: **source = dependency, target = dependent** (A → B
 means B uses A, so A is created first and destroyed last).

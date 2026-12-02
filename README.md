@@ -48,6 +48,7 @@ npm run build      # static site in dist/ (host anywhere, no server needed)
 | **Modules** | Local modules (`source = "./modules/x"`) are expanded into a dashed box with their internals. Module inputs and outputs are wired through. Registry/git modules are shown as a single block. |
 | **Simulate** | Animates the real dependency order (`tofu apply`, `docker compose up`, `docker build` and their reverse). Each step handles everything whose dependencies are ready, in parallel. Play, pause, step, change speed, and turn camera-follow on or off. |
 | **Explain anything** | Click a block for a plain-English description, file & line, apply step, *depends on* / *used by* (with the attribute), blast radius, settings, and syntax-highlighted source. |
+| **Security hints** | Offline best-practice checks, no rule database or network: internet-open admin/DB ports, public buckets and databases, unencrypted storage, IAM `*` on `*`, hard-coded secrets (Terraform for AWS/Azure/GCP); privileged containers, `docker.sock` mounts, plain-text secrets, unpinned images (Compose); root user, `curl \| sh`, secrets in `ENV`/`ARG` (Dockerfile). The overview lists every issue by severity (click one to jump to it, hide low ones); affected blocks get a badge, and the details panel explains why and how to fix it. |
 | **Navigate** | Hover to trace neighbours. Selecting highlights the whole upstream and downstream chain. Search, inventory by category, minimap, and Auto / → / ↓ layout. |
 | **Export** | Download the current diagram as PNG. Dark and light themes. |
 
@@ -64,6 +65,7 @@ src/
 │   │   ├── terraform.ts  references, local modules, tfvars
 │   │   ├── compose.ts    services, networks, volumes, ports, depends_on, ${VAR} + .env, build: links
 │   │   └── dockerfile.ts stages, base images, COPY --from / RUN --mount, ARGs
+│   ├── checks/           security / best-practice rules (pure, offline) → findings per node
 │   └── model/
 │       ├── build.ts      shared node type, merges adapters, computes build steps
 │       ├── catalog.ts    resource types → category, icon, plain-English description
@@ -88,3 +90,4 @@ An arrow **A → B** means *B uses a value from A*, so A is created first (and d
 - Compose `include:` / `extends.file`, and Helm/Kustomize/Kubernetes YAML, are not supported yet.
 - Secret-looking values (passwords, tokens) are masked in the details panel, but they are still in the source view.
 - Remote modules (registry/git) aren't downloaded, so they appear as one block.
+- Security hints only look at literal values: `cidr_blocks = var.allowed` or `${DB_PASSWORD}` are references and are never flagged, so a hint-free result is not a guarantee. `.tfvars` and `.env` values are not checked (that is where secrets belong).
