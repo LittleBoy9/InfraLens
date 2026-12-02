@@ -1220,3 +1220,171 @@
   font-size: 11.5px;
   color: var(--accent);
 }
+
+/* =============================== ISSUES (static checks)
+   severity always = icon + word; colour only reinforces it */
+.sev-high {
+  --sev: var(--danger);
+}
+.sev-medium {
+  --sev: var(--warn);
+}
+.sev-low {
+  --sev: var(--text-2);
+}
+.sev-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sev);
+  background: color-mix(in srgb, var(--sev) 12%, transparent);
+  white-space: nowrap;
+}
+.issues-totals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.issues-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.issues-toggle input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.issues-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.issue-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--sev);
+  background: var(--panel-2);
+  border-radius: 8px;
+  text-align: left;
+  min-width: 0;
+}
+.issue-row:hover {
+  border-color: var(--accent);
+  border-left-color: var(--sev);
+}
+.issue-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.issue-title {
+  font-size: 12.5px;
+  color: var(--text);
+}
+.issue-node {
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.issues-none {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.issues-note {
+  font-size: 11px;
+}
+.finding {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--sev);
+  background: var(--panel-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-2);
+}
+.finding p {
+  margin: 0;
+}
+.finding-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text);
+}
+.finding-fix {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.finding-fix > span {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--text-3);
+}
+.finding-fix pre {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--panel-3);
+  color: var(--text);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.finding-loc {
+  font-size: 11px;
+  color: var(--text-3);
+}
+/* badge on diagram nodes: sits on the top border, opposite the sim status mark */
+.ibadge {
+  position: absolute;
+  top: -9px;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--sev);
+  background: color-mix(in srgb, var(--sev) 14%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--sev) 55%, var(--card));
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ibadge-n {
+  font-family: 'Geist Mono', monospace;
+  margin-left: 1px;
+}
+.tnode.small .ibadge {
+  left: 18px;
+}
+.tcontainer-head .ibadge {
+  position: static;
+  flex: none;
+}
