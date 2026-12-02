@@ -68,7 +68,17 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
   const [scrolled, setScrolled] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const dirInput = useRef<HTMLInputElement>(null)
+  const pasteOpener = useRef<HTMLElement | null>(null)
   useReveal()
+
+  const openPaste = () => {
+    pasteOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setPaste('')
+  }
+  const closePaste = () => {
+    setPaste(null)
+    pasteOpener.current?.focus()
+  }
 
   useEffect(() => {
     const el = document.querySelector('.lp')
@@ -328,7 +338,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
               <button className="btn" onClick={() => dirInput.current?.click()}>
                 <FolderOpen size={15} /> Folder
               </button>
-              <button className="btn" onClick={() => setPaste('')}>
+              <button className="btn" onClick={openPaste}>
                 <ClipboardPaste size={15} /> Paste code
               </button>
             </div>
@@ -411,10 +421,21 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
       </footer>
 
       {paste !== null ? (
-        <div className="modal-back" onClick={() => setPaste(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="modal-back"
+          onClick={closePaste}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation()
+              closePaste()
+            } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && paste.trim()) {
+              finish([{ path: guessPasteName(paste), content: paste }], 'pasted code')
+            }
+          }}
+        >
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="paste-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <b>Paste Terraform, Compose or Dockerfile code</b>
+              <b id="paste-title">Paste Terraform, Compose or Dockerfile code</b>
               <span className="muted">The format is detected automatically.</span>
             </div>
             <textarea
@@ -424,9 +445,10 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
               placeholder={'services:\n  api:\n    image: node:20\n    depends_on: [db]\n  db:\n    image: postgres:16'}
               value={paste}
               onChange={(e) => setPaste(e.target.value)}
+              aria-label="Infrastructure code"
             />
             <div className="modal-foot">
-              <button className="btn ghost" onClick={() => setPaste(null)}>
+              <button className="btn ghost" onClick={closePaste}>
                 Cancel
               </button>
               <button className="btn primary" disabled={!paste.trim()} onClick={() => finish([{ path: guessPasteName(paste), content: paste }], 'pasted code')}>

@@ -5,7 +5,7 @@ import { literalValue } from '../../core/parser/hcl'
 import { CATEGORIES, providerLabel } from '../../core/model/catalog'
 import { Icon } from '../../components/Icon'
 import { CodeView } from '../../components/CodeView'
-import { kindColor } from './diagram/nodes'
+import { kindColor } from './diagram/kindColor'
 
 interface Props {
   project: Project

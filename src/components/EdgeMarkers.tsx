@@ -6,7 +6,7 @@ export function EdgeMarkers() {
     </marker>
   )
   return (
-    <svg style={{ position: 'absolute', width: 0, height: 0 }}>
+    <svg className="edge-markers" aria-hidden style={{ position: 'absolute', width: 0, height: 0 }}>
       <defs>
         {mk('tv-arrow-base', 'var(--edge)')}
         {mk('tv-arrow-hl', 'var(--edge-hl)')}

@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, FileCode, Search, X } from 'lucide-react'
 import type { Project, InfraNode } from '../../core/model/build'
 import { CATEGORIES, type Category } from '../../core/model/catalog'
 import { Icon } from '../../components/Icon'
-import { kindColor } from './diagram/nodes'
+import { kindColor } from './diagram/kindColor'
 
 interface Props {
   project: Project

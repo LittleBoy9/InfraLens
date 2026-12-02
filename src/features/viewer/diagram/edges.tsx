@@ -8,7 +8,7 @@ export type FlowEdgeT = Edge<FlowEdgeData, 'flow'>
 
 export const FlowEdge = memo(function FlowEdge(props: EdgeProps<FlowEdgeT>) {
   const { id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data } = props
-  const { focus, sim, mode, searchHits, showAllLabels } = useDiagram()
+  const { focus, sim, mode, searchHits, showAllLabels, reducedMotion } = useDiagram()
   const [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, curvature: 0.3 })
 
   const related = !!focus && focus.has(source) && focus.has(target)
@@ -37,7 +37,7 @@ export const FlowEdge = memo(function FlowEdge(props: EdgeProps<FlowEdgeT>) {
   const marker = `url(#tv-arrow-${state === 'hl' || state === 'flowing' ? 'hl' : state === 'done' ? 'done' : 'base'})`
   const labels = data?.labels ?? []
   const showLabel = labels.length > 0 && !dim && (related || showAllLabels || (mode === 'detailed' && !focus && !sim) || kind === 'glue')
-  const animate = state === 'flowing' || state === 'hl'
+  const animate = !reducedMotion && (state === 'flowing' || state === 'hl')
 
   return (
     <>
@@ -68,4 +68,3 @@ function shortLabel(labels: string[]) {
   return uniq.length > 2 ? `${uniq.slice(0, 2).join(', ')} +${uniq.length - 2}` : uniq.join(', ')
 }
 
-export const edgeTypes = { flow: FlowEdge }

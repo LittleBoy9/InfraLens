@@ -3,7 +3,7 @@ import { ReactFlowProvider } from '@xyflow/react'
 import { ArrowDown, ArrowRight, Download, Wand2, Eye, Flame, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
 import { buildProject, type SourceFile } from '../../core/model/build'
 import { computeView, type ViewMode } from '../../core/model/view'
-import type { Direction, DirectionChoice } from '../../core/model/layout'
+import type { DirectionChoice } from '../../core/model/layout'
 import { Diagram, type DiagramHandle } from './diagram/Diagram'
 import type { SimState, SimStatus } from './diagram/context'
 import { Sidebar } from './Sidebar'
@@ -34,7 +34,6 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
   const project = useMemo(() => buildProject(files, root), [files, root])
   const [mode, setMode] = useState<ViewMode>('easy')
   const [direction, setDirection] = useState<DirectionChoice>('AUTO')
-  const [usedDir, setUsedDir] = useState<Direction>('RIGHT')
   const [selected, setSelected] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [sidebarHover, setSidebarHover] = useState<string | null>(null)
@@ -65,15 +64,24 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
     return { kind: simCtl.kind, status }
   }, [simCtl, order, project])
 
+  // autoplay: advance one step per tick and stop on the last one. Keyed on the fields that affect
+  // timing only, so toggling Follow mid-step doesn't restart the wait.
+  const simPlaying = simCtl?.playing ?? false
+  const simStep = simCtl?.step ?? -1
+  const simSpeed = simCtl?.speed ?? 1
   useEffect(() => {
-    if (!simCtl?.playing) return
-    if (simCtl.step >= order.length) {
-      setSimCtl((s) => (s ? { ...s, playing: false } : s))
-      return
-    }
-    const t = setTimeout(() => setSimCtl((s) => (s ? { ...s, step: s.step + 1 } : s)), (simCtl.step < 0 ? 500 : 1500) / simCtl.speed)
+    if (!simPlaying || simStep >= order.length) return
+    const t = setTimeout(
+      () =>
+        setSimCtl((s) => {
+          if (!s) return s
+          const step = Math.min(s.step + 1, order.length)
+          return { ...s, step, playing: step < order.length }
+        }),
+      (simStep < 0 ? 500 : 1500) / simSpeed,
+    )
     return () => clearTimeout(t)
-  }, [simCtl, order.length])
+  }, [simPlaying, simStep, simSpeed, order.length])
 
   // camera follow
   useEffect(() => {
@@ -113,31 +121,44 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
     [visibleIds],
   )
 
-  const externalFocus = useMemo(() => (sidebarHover && visibleIds.has(sidebarHover) ? new Set([sidebarHover]) : null), [sidebarHover, visibleIds])
+  // A hovered sidebar item can be filtered out by typing without a mouseleave ever firing,
+  // so only honour the hover while the item still matches the query (same rule as Sidebar).
+  const externalFocus = useMemo(() => {
+    if (!sidebarHover || !visibleIds.has(sidebarHover)) return null
+    const q = query.trim().toLowerCase()
+    const n = project.nodes.get(sidebarHover)
+    if (q && (!n || (!n.id.toLowerCase().includes(q) && !n.friendly.toLowerCase().includes(q)))) return null
+    return new Set([sidebarHover])
+  }, [sidebarHover, visibleIds, query, project])
 
   const ctx = useMemo(
-    () => ({ project, mode, direction: usedDir, selected, sim, searchHits, showAllLabels }),
-    [project, mode, usedDir, selected, sim, searchHits, showAllLabels],
+    () => ({ project, mode, selected, sim, searchHits, showAllLabels }),
+    [project, mode, selected, sim, searchHits, showAllLabels],
   )
 
-  // keyboard shortcuts
+  // keyboard shortcuts: never steal keys from form fields, browser shortcuts (⌘F, ⌘D…)
+  // or a focused control (Space must still press the focused button)
+  const simOpen = !!simCtl
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return
+      // (no defaultPrevented check: React Flow preventDefaults Space for its pan key)
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const el = e.target instanceof Element ? e.target : null
+      if (el?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return
       if (e.key === 'Escape') {
         setSelected(null)
         setSimCtl(null)
       } else if (e.key === 'e') setMode('easy')
       else if (e.key === 'd') setMode('detailed')
       else if (e.key === 'f') diagram.current?.fit()
-      else if (e.key === ' ' && simCtl) {
+      else if (e.key === ' ' && simOpen && !el?.closest('button, a[href], [role="button"], summary')) {
         e.preventDefault()
         setSimCtl((s) => (s ? { ...s, playing: !s.playing } : s))
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [simCtl])
+  }, [simOpen])
 
   return (
     <div className="ws">
@@ -152,7 +173,12 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
             {project.files.length} file{project.files.length === 1 ? '' : 's'}
           </span>
           {project.rootCandidates.length > 1 ? (
-            <select className="input root-select" value={project.rootDir} onChange={(e) => setRoot(e.target.value)} title="Which folder is the root module">
+            <select className="input root-select" value={project.rootDir} onChange={(e) => {
+                // a different root has different waves; a running sim/selection would point at stale steps
+                setSimCtl(null)
+                setSelected(null)
+                setRoot(e.target.value)
+              }} title="Which folder is the root module">
               {project.rootCandidates.map((c) => (
                 <option key={c} value={c}>
                   root: {c || '/'}
@@ -229,7 +255,7 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
               {project.errors.length ? <p className="muted">{project.errors.length} parse errors. See the overview panel.</p> : null}
             </div>
           ) : (
-            <Diagram ref={diagram} view={view} ctx={ctx} direction={direction} onDirection={setUsedDir} theme={theme} onSelect={setSelected} externalFocus={externalFocus} />
+            <Diagram ref={diagram} view={view} ctx={ctx} direction={direction} theme={theme} onSelect={setSelected} externalFocus={externalFocus} />
           )}
           <div className="canvas-hint">
             {mode === 'easy' ? (

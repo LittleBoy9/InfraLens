@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useReducedMotion } from '../../components/useReducedMotion'
 
 /**
  * Landing-page hero: compose.yaml types itself on the left while the diagram
@@ -80,32 +81,45 @@ function highlight(line: string) {
 }
 
 export function HeroDemo() {
-  const reduced = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, [])
+  const reduced = useReducedMotion()
   const typingEnd = CODE.length * CHAR_MS
   const upEnd = typingEnd + 400 + WAVES.length * WAVE_MS
   const loop = upEnd + TRAFFIC_MS + HOLD_MS
-  const [t, setT] = useState(reduced ? upEnd + 1000 : 0)
-  const start = useRef(0)
-  const visible = useRef(true)
+  const [animT, setAnimT] = useState(0)
+  const animTRef = useRef(0)
   const root = useRef<HTMLDivElement>(null)
+  // reduced motion: static final frame (diagram up, no moving packets)
+  const t = reduced ? upEnd + 1000 : animT
 
+  // RAF runs only while the demo is on screen and resumes where it paused
   useEffect(() => {
     if (reduced) return
-    const io = new IntersectionObserver(([e]) => (visible.current = e.isIntersecting))
-    if (root.current) io.observe(root.current)
     let raf = 0
-    start.current = performance.now()
+    let start = 0
     const tick = (now: number) => {
-      if (visible.current) setT((now - start.current) % loop)
-      else start.current = now - t
+      const v = (now - start) % loop
+      animTRef.current = v
+      setAnimT(v)
       raf = requestAnimationFrame(tick)
     }
-    raf = requestAnimationFrame(tick)
-    return () => {
-      cancelAnimationFrame(raf)
-      io.disconnect()
+    const play = () => {
+      if (raf) return
+      start = performance.now() - animTRef.current
+      raf = requestAnimationFrame(tick)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const pause = () => {
+      cancelAnimationFrame(raf)
+      raf = 0
+    }
+    let io: IntersectionObserver | undefined
+    if ('IntersectionObserver' in window && root.current) {
+      io = new IntersectionObserver(([e]) => (e.isIntersecting ? play() : pause()))
+      io.observe(root.current)
+    } else play()
+    return () => {
+      pause()
+      io?.disconnect()
+    }
   }, [reduced, loop])
 
   const typed = CODE.slice(0, Math.min(CODE.length, Math.floor(t / CHAR_MS)))
@@ -174,7 +188,7 @@ export function HeroDemo() {
           {EDGES.map(([a, b]) => {
             const show = appeared(a) && appeared(b)
             const d = edgePath(byId[a], byId[b])
-            const live = traffic && status(a) === 'up' && status(b) === 'up'
+            const live = !reduced && traffic && status(a) === 'up' && status(b) === 'up'
             return (
               <g key={a + b} className={`hd-edge ${show ? 'show' : ''} ${live ? 'live' : ''}`}>
                 <path d={d} pathLength={1} />

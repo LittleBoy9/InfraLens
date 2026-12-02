@@ -323,3 +323,17 @@ code,
 .brand .logo-mark {
   flex: none;
 }
+
+/* Reduced motion: stop looping/decorative animation everywhere (viewer, builder, landing).
+   State is still shown by colour, border style and text, never by motion alone.
+   SVG <animateMotion> is SMIL and ignores CSS; components skip it via useReducedMotion(). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
