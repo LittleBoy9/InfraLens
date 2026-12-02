@@ -217,9 +217,11 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
           <button className="btn primary" onClick={() => startSim('apply')} title={`Animate ${project.verbs.upCmd} step by step`}>
             <Hammer size={14} /> {project.verbs.upLabel}
           </button>
-          <button className="btn" onClick={() => startSim('destroy')} title={`Animate ${project.verbs.downCmd} step by step`}>
-            <Flame size={14} /> {project.verbs.downLabel}
-          </button>
+          {project.verbs.downLabel ? (
+            <button className="btn" onClick={() => startSim('destroy')} title={`Animate ${project.verbs.downCmd} step by step`}>
+              <Flame size={14} /> {project.verbs.downLabel}
+            </button>
+          ) : null}
           <button className="btn icon" onClick={() => diagram.current?.exportPng(`${name.replace(/[^\w.-]+/g, '_')}-${mode}.png`)} title="Export PNG">
             <Download size={15} />
           </button>
