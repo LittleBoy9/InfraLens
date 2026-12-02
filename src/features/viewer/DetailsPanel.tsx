@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Eye, FileCode, Footprints, Info, Layers, Radar, X } from 'lucide-react'
-import { FORMAT_LABEL, nodeLabel, isCreatable, type Project, type InfraNode } from '../../core/model/build'
+import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Eye, FileCode, FileDiff, Footprints, Info, Layers, Radar, X } from 'lucide-react'
+import { FORMAT_LABEL, nodeLabel, isCreatable, isTerraformFamily, type Project, type InfraNode } from '../../core/model/build'
+import { ACTION_LABEL, planSummary, planSummaryText, type PlannedChange } from '../../core/model/change'
+import { ChangeBadge } from './ChangeBadge'
 import { literalValue } from '../../core/parser/hcl'
 import { CATEGORIES, providerLabel } from '../../core/model/catalog'
 import { Icon } from '../../components/Icon'
@@ -60,7 +62,8 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
   const users = usedBy.get(node.id) ?? []
   const file = project.files.find((f) => f.path === node.file)
   const snippet = useMemo(() => {
-    if (!file) return ''
+    // plan JSON is often one huge line and holds raw secret values: never echo it
+    if (!file || node.format === 'tfplan') return ''
     return file.content.replace(/\r\n?/g, '\n').split('\n').slice(node.line - 1, node.endLine).join('\n')
   }, [file, node])
 
@@ -112,7 +115,7 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
           <Info size={14} /> <b>{node.friendly}</b>
         </div>
         <p>{node.description}</p>
-        {node.kind === 'data' && node.format === 'terraform' ? <p className="muted">Data sources are read during planning. They never create, change or delete anything.</p> : null}
+        {node.kind === 'data' && isTerraformFamily(node.format) ? <p className="muted">Data sources are read during planning. They never create, change or delete anything.</p> : null}
         {node.count && node.format === 'terraform' ? (
           <p className="muted">
             <Layers size={12} /> Created <b>{/^\d+$/.test(node.count.trim()) ? `${node.count.trim()} times` : 'multiple times'}</b> because of <code>count = {node.count}</code>.
@@ -135,6 +138,8 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
           </p>
         ) : null}
       </section>
+
+      {node.change ? <ChangeSection change={node.change} /> : null}
 
       {hidden ? (
         <div className="d-note">
@@ -267,6 +272,69 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
   )
 }
 
+const ACTION_TEXT: Record<PlannedChange['action'], string> = {
+  create: 'will be created',
+  update: 'will be updated in place',
+  replace: 'must be replaced (destroyed and created again)',
+  delete: 'will be destroyed',
+  read: 'will be read during apply',
+  'no-op': 'has no changes',
+  forget: 'will be removed from state (the real object is kept)',
+}
+
+const MASKED = new Set(['(sensitive value)', '(known after apply)'])
+
+function ChangeSection({ change }: { change: PlannedChange }) {
+  const removal = change.action === 'delete' || change.action === 'forget'
+  const created = change.action === 'create' || change.action === 'read'
+  return (
+    <section className="d-change">
+      <h4>
+        <FileDiff size={14} /> Planned change <ChangeBadge action={change.action} />
+      </h4>
+      <p className="muted">
+        This {ACTION_TEXT[change.action]}.
+        {change.action === 'replace' ? ' Anything that uses it may change too.' : ''}
+      </p>
+      {change.reasons.length ? (
+        <ul className="d-notes">
+          {change.reasons.map((r, i) => (
+            <li key={i}>{r}</li>
+          ))}
+        </ul>
+      ) : null}
+      {change.attrs.length ? (
+        <div className="attr-table chg-table" aria-label={`Attributes: ${removal ? 'current values' : created ? 'planned values' : 'before and after'}`}>
+          {change.attrs.map((a) => (
+            <div key={a.name} className="attr-row">
+              <span className="attr-k mono" title={a.name}>
+                {a.name}
+                {a.forcesReplacement ? <div className="chg-flag">forces replacement</div> : null}
+              </span>
+              <span className="attr-v mono chg-val">
+                {a.before !== undefined && !created ? (
+                  <span className={`before ${MASKED.has(a.before) ? 'masked' : ''}`} title={removal ? 'current value' : 'before'}>
+                    {removal ? '' : '− '}
+                    {a.before}
+                  </span>
+                ) : null}
+                {a.after !== undefined ? (
+                  <span className={`after ${MASKED.has(a.after) ? 'masked' : ''}`} title={created ? 'planned value' : 'after'}>
+                    {created ? '' : '+ '}
+                    {a.after}
+                  </span>
+                ) : null}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : change.action === 'update' || change.action === 'replace' ? (
+        <div className="empty-note">No attribute differences listed in the plan.</div>
+      ) : null}
+    </section>
+  )
+}
+
 function trim(s: string, n: number) {
   return s.length > n ? s.slice(0, n) + '…' : s
 }
@@ -287,6 +355,8 @@ function Overview({ project, onPick, onStartSim }: Props) {
     return [...m.entries()].sort((a, b) => b[1] - a[1])
   }, [project])
   const required = [...project.nodes.values()].filter((n) => n.kind === 'variable' && !!n.requiredHint && n.modulePath.length === 0)
+  const plan = useMemo(() => planSummary(project.nodes.values()), [project])
+  const stateOnly = project.formats.includes('tfplan') && !plan
 
   return (
     <div className="details-inner">
@@ -294,6 +364,30 @@ function Overview({ project, onPick, onStartSim }: Props) {
         <div className="ov-title">Overview</div>
         <p className="muted">Click any block to see what it is, what it depends on and its source code. Hover to trace connections.</p>
       </div>
+      {plan ? (
+        <section className="d-plan">
+          <h4>
+            <FileDiff size={14} /> Planned changes
+          </h4>
+          <p className="plan-summary mono">{planSummaryText(plan)}</p>
+          <div className="chip-row">
+            {plan.add - plan.replace ? <PlanChip action="create" n={plan.add - plan.replace} /> : null}
+            {plan.change ? <PlanChip action="update" n={plan.change} /> : null}
+            {plan.replace ? <PlanChip action="replace" n={plan.replace} /> : null}
+            {plan.destroy - plan.replace ? <PlanChip action="delete" n={plan.destroy - plan.replace} /> : null}
+            {plan.forget ? <PlanChip action="forget" n={plan.forget} /> : null}
+            {plan.read ? <PlanChip action="read" n={plan.read} /> : null}
+            {plan.unchanged ? <span className="chip">{plan.unchanged} unchanged</span> : null}
+          </div>
+        </section>
+      ) : stateOnly ? (
+        <section>
+          <h4>
+            <FileDiff size={14} /> Current state
+          </h4>
+          <p className="muted">This is a state snapshot (tofu show -json), not a plan: it shows what exists now. The steps show the order a fresh apply would create it in.</p>
+        </section>
+      ) : null}
       <div className="stat-grid">
         {counts.map(([label, n]) => (
           <Stat key={label} n={n} label={plural(label, n)} />
@@ -343,7 +437,7 @@ function Overview({ project, onPick, onStartSim }: Props) {
         <h4>
           Build order <span className="chip">{project.waves.length} steps</span>
         </h4>
-        <p className="muted">{ORDER_TEXT[project.primary]}</p>
+        <p className="muted">{stateOnly ? ORDER_TEXT.terraform : ORDER_TEXT[project.primary]}</p>
         <button className="btn primary full" onClick={onStartSim}>
           ▶ Watch it build, step by step
         </button>
@@ -420,6 +514,11 @@ function Overview({ project, onPick, onStartSim }: Props) {
           <div>
             <span className="nbadge">×2</span> Created several times (<code>count</code> / <code>for_each</code>)
           </div>
+          {plan ? (
+            <div>
+              <ChangeBadge action="create" /> <ChangeBadge action="update" /> <ChangeBadge action="replace" /> <ChangeBadge action="delete" /> Planned change (no badge = no change)
+            </div>
+          ) : null}
         </div>
       </section>
     </div>
@@ -430,6 +529,16 @@ const ORDER_TEXT: Record<Project['primary'], string> = {
   terraform: 'OpenTofu/Terraform creates each resource as soon as everything it depends on exists. Items in the same step are created in parallel.',
   compose: 'docker compose up creates networks and volumes, builds images, then starts each container once the services in its depends_on are running (or healthy). Items in the same step start in parallel.',
   dockerfile: 'BuildKit builds a stage once the stages it uses are done, and builds independent stages in parallel.',
+  tfplan:
+    'Applying the saved plan: only objects that change are steps. Creates, updates and replacements wait for what they use; a delete waits until everything that used the object has changed or gone, so deletions run in reverse dependency order. Items in the same step run in parallel. (Real Terraform starts each operation as soon as it may, so treat the steps as order, not timing.)',
+}
+
+function PlanChip({ action, n }: { action: PlannedChange['action']; n: number }) {
+  return (
+    <span className="chip" title={`${n} to ${ACTION_LABEL[action]}`}>
+      <ChangeBadge action={action} /> {n}
+    </span>
+  )
 }
 
 function plural(label: string, n: number) {
