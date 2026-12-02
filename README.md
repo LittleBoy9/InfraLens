@@ -7,7 +7,7 @@ Supported today:
 | Format | Files | What you see |
 |---|---|---|
 | **Terraform / OpenTofu** | `.tf`, `.tofu`, `.tfvars` | Resources, modules, variables, outputs; `tofu apply` / `destroy` order |
-| **Docker Compose** | `compose.yaml`, `docker-compose*.yml` (+ overrides), `.env` | Services, networks, volumes, secrets, published ports, `depends_on` (incl. health conditions); `docker compose up` / `down` order |
+| **Docker Compose** | `compose.yaml`, `docker-compose*.yml` (+ overrides), `.env`, files pulled in with `include:` / `extends.file` | Services, networks, volumes, secrets, published ports, `depends_on` (incl. health conditions), `include:` (nested, conflicts flagged) and `extends:` (merged, with where each setting came from); `docker compose up` / `down` order |
 | **Dockerfile** | `Dockerfile`, `Containerfile`, `*.dockerfile` | Base images → build stages → final image, `COPY --from`, build args, skipped stages; `docker build` order |
 
 Formats are detected automatically and linked together, e.g. a Compose service with `build: ./api` connects to the stages of `api/Dockerfile`.
@@ -64,7 +64,8 @@ src/
 │   ├── adapters/         one reader per format → the same graph of nodes + dependencies
 │   │   ├── detect.ts     which reader handles each file (by name and content)
 │   │   ├── terraform.ts  references, local modules, tfvars
-│   │   ├── compose.ts    services, networks, volumes, ports, depends_on, ${VAR} + .env, build: links
+│   │   ├── compose.ts    services, networks, volumes, ports, depends_on, ${VAR} + .env, build: links, include:
+│   │   ├── composeMerge.ts  extends: merge rules, path rebasing
 │   │   └── dockerfile.ts stages, base images, COPY --from / RUN --mount, ARGs
 │   └── model/
 │       ├── build.ts      shared node type, merges adapters, computes build steps
@@ -88,6 +89,6 @@ An arrow **A → B** means *B uses a value from A*, so A is created first (and d
 
 - Expressions are not evaluated. `count = var.n` shows as `×N`, not as N separate copies.
 - `.tf.json` files are not parsed yet.
-- Compose `include:` / `extends.file`, and Helm/Kustomize/Kubernetes YAML, are not supported yet.
+- Helm/Kustomize/Kubernetes YAML are not supported yet. Remote Compose includes (git / OCI) are not fetched.
 - Secret-looking values (passwords, tokens) are masked in the details panel, but they are still in the source view.
 - Remote modules (registry/git) aren't downloaded, so they appear as one block.
