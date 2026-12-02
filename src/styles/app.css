@@ -821,6 +821,49 @@
 .nbadge.data {
   border-style: dashed;
 }
+/* planned change (plan JSON): always a word, colour only reinforces it */
+.nbadge.chg-ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 55%, transparent);
+}
+.nbadge.chg-warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+.nbadge.chg-danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+}
+.tnode.chg-delete .tnode-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--text-3);
+}
+.plan-summary {
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.chg-val {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.chg-val .before {
+  color: var(--text-3);
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+.chg-val .after {
+  overflow-wrap: anywhere;
+}
+.chg-val .masked {
+  font-style: italic;
+  color: var(--text-2);
+}
+.chg-flag {
+  font-size: 10.5px;
+  color: var(--warn);
+}
 .tnode.kind-data {
   border-style: dashed;
 }

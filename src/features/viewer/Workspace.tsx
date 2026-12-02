@@ -225,9 +225,11 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
           <button className="btn primary" onClick={() => startSim('apply')} title={`Animate ${project.verbs.upCmd} step by step`}>
             <Hammer size={14} /> {project.verbs.upLabel}
           </button>
-          <button className="btn" onClick={() => startSim('destroy')} title={`Animate ${project.verbs.downCmd} step by step`}>
-            <Flame size={14} /> {project.verbs.downLabel}
-          </button>
+          {project.verbs.downLabel ? (
+            <button className="btn" onClick={() => startSim('destroy')} title={`Animate ${project.verbs.downCmd} step by step`}>
+              <Flame size={14} /> {project.verbs.downLabel}
+            </button>
+          ) : null}
           <ExportMenu onExport={onExport} />
           <button className="btn icon" onClick={onTheme} title="Toggle theme">
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
