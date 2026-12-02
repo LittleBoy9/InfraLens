@@ -2,7 +2,9 @@ import { memo } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { Check, Loader2, X } from 'lucide-react'
 import { Icon } from '../../../components/Icon'
-import type { InfraNode } from '../../../core/model/build'
+import { isTerraformFamily, type InfraNode } from '../../../core/model/build'
+import { isRemoval } from '../../../core/model/change'
+import { ChangeBadge } from '../ChangeBadge'
 import { useDiagram, type SimStatus } from './context'
 import { kindColor } from './kindColor'
 
@@ -17,6 +19,13 @@ function countBadge(n: InfraNode) {
   }
   if (n.forEach) return <span className="nbadge" title={`for_each = ${n.forEach}`}>for_each</span>
   return null
+}
+
+/** planned change (plan JSON); unchanged objects and data reads stay quiet */
+function changeBadge(n: InfraNode) {
+  const a = n.change?.action
+  if (!a || a === 'no-op' || (a === 'read' && n.kind === 'data')) return null
+  return <ChangeBadge action={a} />
 }
 
 function StatusMark({ s, kind }: { s?: SimStatus; kind: 'apply' | 'destroy' }) {
@@ -60,6 +69,8 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
   const { mode } = useDiagram()
   const { cls, status, simKind } = useNodeState(id)
   const color = kindColor(n)
+  // a planned delete is shown as removed during the apply simulation
+  const markKind = isRemoval(n.change?.action) ? 'destroy' : simKind
   const small = n.kind === 'variable' || n.kind === 'local' || n.kind === 'output' || n.kind === 'provider'
 
   if (small) {
@@ -81,7 +92,7 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
   }
 
   return (
-    <div className={`tnode kind-${n.kind} ${cls}`} style={{ '--nc': color } as React.CSSProperties}>
+    <div className={`tnode kind-${n.kind} ${cls}${n.change ? ` chg-${n.change.action}` : ''}`} style={{ '--nc': color } as React.CSSProperties}>
       <Handles />
       <div className="tnode-icon">
         <Icon name={n.icon} size={18} />
@@ -92,13 +103,14 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
             {n.name}
           </span>
           {countBadge(n)}
-          {n.kind === 'data' ? <span className="nbadge data">{n.format === 'terraform' ? 'read' : 'pull'}</span> : null}
+          {changeBadge(n)}
+          {n.kind === 'data' ? <span className="nbadge data">{isTerraformFamily(n.format) ? 'read' : 'pull'}</span> : null}
         </div>
         <div className="tnode-type" title={n.type}>
           {mode === 'easy' ? (n.kind === 'module' ? `module · ${shortSrc(n.source)}` : n.friendly) : n.kind === 'module' ? shortSrc(n.source) : n.type}
         </div>
       </div>
-      <StatusMark s={status} kind={simKind} />
+      <StatusMark s={status} kind={markKind} />
     </div>
   )
 })

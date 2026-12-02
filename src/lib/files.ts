@@ -1,8 +1,11 @@
-import JSZip from 'jszip'
 import type { SourceFile } from '../core/model/build'
 import { WANTED_FILE } from '../core/adapters/detect'
 
 export const MAX_BYTES = 1_000_000 // skip huge files (generated YAML, lock files …)
+// `tofu show -json` plans are one long line and often several MB
+const MAX_JSON_BYTES = 25_000_000
+/** size limit for one file */
+export const maxBytes = (path: string) => (/\.json$/i.test(path) ? MAX_JSON_BYTES : MAX_BYTES)
 // tool caches, VCS folders, and macOS zip junk (__MACOSX/ folders, ._* AppleDouble files)
 export const SKIP = /(^|\/)(\.terraform|\.git|node_modules|\.terragrunt-cache|__MACOSX)(\/|$)|(^|\/)\._[^/]*$/
 export const MAX_FILES = 2000
@@ -13,13 +16,15 @@ export const zipPath = (name: string) => name.replace(/\\/g, '/').replace(/^\/+/
 /** is this zip entry worth reading (wanted name, not skipped, not too big)? */
 export function wantZipEntry(path: string, uncompressedSize: number | undefined): boolean {
   if (!WANTED_FILE(path) || SKIP.test(path)) return false
-  return uncompressedSize === undefined || uncompressedSize <= MAX_BYTES
+  return uncompressedSize === undefined || uncompressedSize <= maxBytes(path)
 }
 
 // TextDecoder drops a leading UTF-8 BOM (ignoreBOM defaults to false), like File.text()
 const utf8 = new TextDecoder('utf-8')
 
 async function fromZip(file: File): Promise<SourceFile[]> {
+  // loaded on demand: most uploads aren't zips, and the landing page shouldn't ship JSZip
+  const { default: JSZip } = await import('jszip')
   const zip = await JSZip.loadAsync(file)
   const out: SourceFile[] = []
   for (const e of Object.values(zip.files)) {
@@ -29,7 +34,7 @@ async function fromZip(file: File): Promise<SourceFile[]> {
     const size = (e as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize
     if (!wantZipEntry(path, typeof size === 'number' && size >= 0 ? size : undefined)) continue
     const bytes = await e.async('uint8array')
-    if (bytes.byteLength > MAX_BYTES) continue
+    if (bytes.byteLength > maxBytes(path)) continue
     out.push({ path, content: utf8.decode(bytes) })
     if (out.length >= MAX_FILES) break
   }
@@ -42,7 +47,7 @@ export async function readFileList(list: FileList | File[]): Promise<SourceFile[
   for (const f of Array.from(list)) {
     const path = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
     if (/\.zip$/i.test(f.name)) out.push(...(await fromZip(f)))
-    else if (WANTED_FILE(path) && !SKIP.test(path) && f.size <= MAX_BYTES) out.push({ path, content: await f.text() })
+    else if (WANTED_FILE(path) && !SKIP.test(path) && f.size <= maxBytes(path)) out.push({ path, content: await f.text() })
     if (out.length > MAX_FILES) break
   }
   return normalize(out)
@@ -79,7 +84,7 @@ export async function readDataTransfer(dt: DataTransfer): Promise<SourceFile[]> 
   for (const f of files) {
     const path = paths.get(f) ?? f.name
     if (/\.zip$/i.test(f.name)) out.push(...(await fromZip(f)))
-    else if (WANTED_FILE(path) && !SKIP.test(path) && f.size <= MAX_BYTES) out.push({ path, content: await f.text() })
+    else if (WANTED_FILE(path) && !SKIP.test(path) && f.size <= maxBytes(path)) out.push({ path, content: await f.text() })
   }
   return normalize(out)
 }

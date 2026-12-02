@@ -9,7 +9,7 @@
  */
 import type { SourceFile } from '../core/model/build'
 import type { ViewMode } from '../core/model/view'
-import { MAX_BYTES, MAX_FILES } from './files'
+import { MAX_FILES, maxBytes } from './files'
 
 export const SHARE_VERSION = 1
 /** some chat apps, email clients and URL shorteners cut links longer than this */
@@ -108,8 +108,9 @@ function readProject(v: unknown): SharedProject | null {
     const [path, content] = entry as unknown[]
     if (typeof path !== 'string' || typeof content !== 'string') return null
     if (!path || path.length > MAX_PATH || path.includes('\0')) return null
-    // same 1 MB per-file rule as uploads (UTF-8 bytes, checked cheaply by length first)
-    if (content.length > MAX_BYTES || (content.length * 3 > MAX_BYTES && enc.encode(content).byteLength > MAX_BYTES)) return null
+    // same per-file limit as uploads (1 MB, plan JSON 25 MB; UTF-8 bytes, checked cheaply by length first)
+    const limit = maxBytes(path)
+    if (content.length > limit || (content.length * 3 > limit && enc.encode(content).byteLength > limit)) return null
     files.push({ path, content })
   }
   const name = typeof v.n === 'string' && v.n.trim() ? v.n.slice(0, MAX_NAME) : 'Shared project'
