@@ -65,6 +65,90 @@
   align-items: center;
   gap: 6px;
 }
+/* export menu (topbar) */
+.export-menu {
+  position: relative;
+}
+.export-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 210px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.export-group {
+  padding: 6px 8px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+.export-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+.export-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.export-item svg {
+  color: var(--text-2);
+}
+.export-item:hover,
+.export-item:focus-visible {
+  background: var(--panel-3);
+  outline: none;
+}
+.export-item:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.export-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.export-notice {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 19;
+  max-width: 300px;
+  width: max-content;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  box-shadow: var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.export-notice.show {
+  opacity: 1;
+}
+.export-notice:empty {
+  visibility: hidden;
+}
+.export-notice.error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
 .ws-body {
   flex: 1;
   min-height: 0;
@@ -772,6 +856,49 @@
 .nbadge.data {
   border-style: dashed;
 }
+/* planned change (plan JSON): always a word, colour only reinforces it */
+.nbadge.chg-ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 55%, transparent);
+}
+.nbadge.chg-warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+.nbadge.chg-danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+}
+.tnode.chg-delete .tnode-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--text-3);
+}
+.plan-summary {
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.chg-val {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.chg-val .before {
+  color: var(--text-3);
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+.chg-val .after {
+  overflow-wrap: anywhere;
+}
+.chg-val .masked {
+  font-style: italic;
+  color: var(--text-2);
+}
+.chg-flag {
+  font-size: 10.5px;
+  color: var(--warn);
+}
 .tnode.kind-data {
   border-style: dashed;
 }
@@ -1449,4 +1576,288 @@ select.srcpanel-file {
   .srcpanel-hint {
     display: none;
   }
+}
+
+/* =============================== ISSUES (static checks)
+   severity always = icon + word; colour only reinforces it */
+.sev-high {
+  --sev: var(--danger);
+}
+.sev-medium {
+  --sev: var(--warn);
+}
+.sev-low {
+  --sev: var(--text-2);
+}
+.sev-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sev);
+  background: color-mix(in srgb, var(--sev) 12%, transparent);
+  white-space: nowrap;
+}
+.issues-totals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.issues-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.issues-toggle input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.issues-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.issue-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--sev);
+  background: var(--panel-2);
+  border-radius: 8px;
+  text-align: left;
+  min-width: 0;
+}
+.issue-row:hover {
+  border-color: var(--accent);
+  border-left-color: var(--sev);
+}
+.issue-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.issue-title {
+  font-size: 12.5px;
+  color: var(--text);
+}
+.issue-node {
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.issues-none {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.issues-note {
+  font-size: 11px;
+}
+.finding {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--sev);
+  background: var(--panel-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-2);
+}
+.finding p {
+  margin: 0;
+}
+.finding-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text);
+}
+.finding-fix {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.finding-fix > span {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--text-3);
+}
+.finding-fix pre {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--panel-3);
+  color: var(--text);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.finding-loc {
+  font-size: 11px;
+  color: var(--text-3);
+}
+/* badge on diagram nodes: sits on the top border, opposite the sim status mark */
+.ibadge {
+  position: absolute;
+  top: -9px;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--sev);
+  background: color-mix(in srgb, var(--sev) 14%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--sev) 55%, var(--card));
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ibadge-n {
+  font-family: 'Geist Mono', monospace;
+  margin-left: 1px;
+}
+.tnode.small .ibadge {
+  left: 18px;
+}
+.tcontainer-head .ibadge {
+  position: static;
+  flex: none;
+}
+
+/* =============================== SHARE LINK (components/ShareButton, App toast) */
+.share {
+  position: relative;
+}
+.share-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(380px, calc(100vw - 24px));
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  animation: share-in 0.15s ease-out;
+}
+@keyframes share-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.share-title {
+  font-weight: 600;
+}
+.share-note,
+.share-warn,
+.share-error {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.share-note svg,
+.share-warn svg,
+.share-error svg {
+  flex: none;
+  margin-top: 3px;
+}
+.share-warn {
+  color: var(--warn);
+}
+.share-error {
+  color: var(--danger);
+}
+.share-opt {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.share-opt input {
+  margin-top: 3px;
+}
+.share-row {
+  display: flex;
+  gap: 6px;
+}
+.share-row .input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+.share-meta {
+  color: var(--text-3);
+  font-size: 12px;
+  min-height: 1em;
+}
+.app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 32px));
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--danger);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  line-height: 1.45;
+  z-index: 100;
+}
+.app-toast b {
+  color: var(--danger);
+}
+.app-toast .btn {
+  flex: none;
+}
+.app-opening {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  background: var(--bg);
+}
+
+.srcpanel-note {
+  margin: 0;
+  padding: 14px 16px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
 }

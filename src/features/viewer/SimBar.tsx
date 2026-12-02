@@ -1,5 +1,6 @@
 import { Pause, Play, RotateCcw, SkipBack, SkipForward, Video, VideoOff, X } from 'lucide-react'
-import { nodeLabel, type Project } from '../../core/model/build'
+import { isTerraformFamily, nodeLabel, type Project } from '../../core/model/build'
+import { ACTION_LABEL } from '../../core/model/change'
 
 export interface SimControl {
   kind: 'apply' | 'destroy'
@@ -19,6 +20,16 @@ interface Props {
 }
 
 
+/** "2 create, 1 delete." for a plan step */
+function stepActions(project: Project, ids: string[]) {
+  const m = new Map<string, number>()
+  for (const id of ids) {
+    const a = project.nodes.get(id)?.change?.action
+    if (a) m.set(ACTION_LABEL[a], (m.get(ACTION_LABEL[a]) ?? 0) + 1)
+  }
+  return `${[...m].map(([a, n]) => `${n} ${a}`).join(', ')}. Each waits for what it uses; a delete waits for what used it.`
+}
+
 export function SimBar({ project, order, sim, onChange, onClose, onPick }: Props) {
   const total = order.length
   const finished = sim.step >= total
@@ -32,9 +43,15 @@ export function SimBar({ project, order, sim, onChange, onClose, onPick }: Props
   else if (finished)
     caption =
       sim.kind === 'apply' ? (
-        <>
-          <b>Done!</b> {resCount} objects ready after {total} steps.
-        </>
+        project.primary === 'tfplan' && v.noun === 'planned changes' ? (
+          <>
+            <b>Done!</b> {resCount} planned changes applied in {total} steps.
+          </>
+        ) : (
+          <>
+            <b>Done!</b> {resCount} objects ready after {total} steps.
+          </>
+        )
       ) : (
         <>
           <b>All removed.</b> Things were taken down in reverse dependency order.
@@ -47,7 +64,9 @@ export function SimBar({ project, order, sim, onChange, onClose, onPick }: Props
           Step {sim.step + 1}/{total}: {verb} {current.length} {current.length === 1 ? 'object' : 'objects'}
           {current.length > 1 ? ' in parallel' : ''}.
         </b>{' '}
-        {sim.kind === 'apply'
+        {sim.kind === 'apply' && current.some((id) => project.nodes.get(id)?.change)
+          ? stepActions(project, current)
+          : sim.kind === 'apply'
           ? sim.step === 0
             ? 'These depend on nothing else, so they go first.'
             : 'Everything they depend on already exists.'
@@ -111,7 +130,7 @@ export function SimBar({ project, order, sim, onChange, onClose, onPick }: Props
             const n = project.nodes.get(id)
             return (
               <button key={id} className="wave-chip mono" onClick={() => onPick(id)}>
-                {n?.kind === 'data' ? (n.format === 'terraform' ? 'read ' : 'pull ') : ''}
+                {n?.change && n.kind !== 'data' ? `${ACTION_LABEL[n.change.action]} ` : n?.kind === 'data' ? (isTerraformFamily(n.format) ? 'read ' : 'pull ') : ''}
                 {nodeLabel(project, id)}
               </button>
             )

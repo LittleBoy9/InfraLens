@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
-import { ArrowDown, ArrowRight, Download, Wand2, Eye, Flame, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
+import { ArrowDown, ArrowRight, Wand2, Eye, Flame, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
 import { buildProject, type SourceFile } from '../../core/model/build'
 import { computeView, type ViewMode } from '../../core/model/view'
+import { issuesByNode, runChecks } from '../../core/checks'
 import type { DirectionChoice } from '../../core/model/layout'
 import { Diagram, type DiagramHandle } from './diagram/Diagram'
 import type { SimState, SimStatus } from './diagram/context'
@@ -11,6 +12,10 @@ import { DetailsPanel } from './DetailsPanel'
 import { SimBar, type SimControl } from './SimBar'
 import { SourcePanel } from './SourcePanel'
 import { Logo } from '../../components/Logo'
+import { ShareButton } from '../../components/ShareButton'
+import { encodeProject, isSecretProne, linkFor } from '../../lib/share'
+import { ExportMenu } from './ExportMenu'
+import { runExport, type ExportAction } from './exportDiagram'
 
 interface Props {
   files: SourceFile[]
@@ -20,6 +25,9 @@ interface Props {
   onReset: () => void
   /** label for the back button when opened from the builder */
   backLabel?: string
+  /** view mode and root folder to start with (from a share link) */
+  initialMode?: ViewMode
+  initialRoot?: string
 }
 
 export function Workspace(props: Props) {
@@ -30,10 +38,10 @@ export function Workspace(props: Props) {
   )
 }
 
-function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Props) {
-  const [root, setRoot] = useState<string | undefined>(undefined)
+function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initialMode, initialRoot }: Props) {
+  const [root, setRoot] = useState<string | undefined>(initialRoot)
   const project = useMemo(() => buildProject(files, root), [files, root])
-  const [mode, setMode] = useState<ViewMode>('easy')
+  const [mode, setMode] = useState<ViewMode>(initialMode ?? 'easy')
   const [direction, setDirection] = useState<DirectionChoice>('AUTO')
   const [selected, setSelected] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -44,6 +52,14 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
   const [codeFile, setCodeFile] = useState<string | null>(null)
   const [codeHover, setCodeHover] = useState<string | null>(null)
   const diagram = useRef<DiagramHandle>(null)
+  // static security / best-practice hints (pure, offline)
+  const findings = useMemo(() => runChecks(project), [project])
+  const [hideLow, setHideLow] = useState(readHideLow)
+  const issues = useMemo(() => issuesByNode(hideLow ? findings.filter((f) => f.severity !== 'low') : findings), [findings, hideLow])
+  const toggleLow = () => {
+    writeHideLow(!hideLow)
+    setHideLow(!hideLow)
+  }
 
   const view = useMemo(() => computeView(project, mode), [project, mode])
   const visibleIds = useMemo(() => new Set(view.nodes.map((n) => n.id)), [view])
@@ -151,9 +167,23 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
     return new Set([sidebarHover])
   }, [codeHover, sidebarHover, visibleIds, query, project])
 
+  // ---------- share link (files travel in the URL fragment, never to a server)
+  const secretFiles = useMemo(() => files.filter((f) => isSecretProne(f.path)).map((f) => f.path), [files])
+  const makeShareLink = useCallback(
+    async (withSecretFiles: boolean) =>
+      linkFor(await encodeProject({ name, mode, root, files: withSecretFiles ? files : files.filter((f) => !isSecretProne(f.path)) }), window.location.href),
+    [name, mode, root, files],
+  )
+
+  const onExport = useCallback(
+    (action: ExportAction) =>
+      diagram.current ? runExport(action, { diagram: diagram.current, view, mode, name }) : Promise.reject(new Error('Nothing to export yet.')),
+    [view, mode, name],
+  )
+
   const ctx = useMemo(
-    () => ({ project, mode, selected, sim, searchHits, showAllLabels }),
-    [project, mode, selected, sim, searchHits, showAllLabels],
+    () => ({ project, mode, selected, sim, searchHits, showAllLabels, issues }),
+    [project, mode, selected, sim, searchHits, showAllLabels, issues],
   )
 
   // keyboard shortcuts: never steal keys from form fields, browser shortcuts (⌘F, ⌘D…)
@@ -240,12 +270,13 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
           <button className="btn primary" onClick={() => startSim('apply')} title={`Animate ${project.verbs.upCmd} step by step`}>
             <Hammer size={14} /> {project.verbs.upLabel}
           </button>
-          <button className="btn" onClick={() => startSim('destroy')} title={`Animate ${project.verbs.downCmd} step by step`}>
-            <Flame size={14} /> {project.verbs.downLabel}
-          </button>
-          <button className="btn icon" onClick={() => diagram.current?.exportPng(`${name.replace(/[^\w.-]+/g, '_')}-${mode}.png`)} title="Export PNG">
-            <Download size={15} />
-          </button>
+          {project.verbs.downLabel ? (
+            <button className="btn" onClick={() => startSim('destroy')} title={`Animate ${project.verbs.downCmd} step by step`}>
+              <Flame size={14} /> {project.verbs.downLabel}
+            </button>
+          ) : null}
+          <ShareButton makeLink={makeShareLink} secretFiles={secretFiles} what="code" />
+          <ExportMenu onExport={onExport} />
           <button className="btn icon" onClick={onTheme} title="Toggle theme">
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
@@ -325,8 +356,28 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
           onShowDetailed={() => setMode('detailed')}
           onStartSim={() => startSim('apply')}
           onOpenFile={setCodeFile}
+          findings={findings}
+          hideLow={hideLow}
+          onToggleLow={toggleLow}
         />
       </div>
     </div>
   )
+}
+
+// per-viewer convenience only: storage may be unavailable (private mode, blocked site data)
+const HIDE_LOW_KEY = 'infralens-hide-low'
+function readHideLow() {
+  try {
+    return localStorage.getItem(HIDE_LOW_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function writeHideLow(v: boolean) {
+  try {
+    localStorage.setItem(HIDE_LOW_KEY, v ? '1' : '0')
+  } catch {
+    // ignore
+  }
 }

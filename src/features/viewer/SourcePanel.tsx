@@ -3,6 +3,7 @@ import { FileCode, X } from 'lucide-react'
 import { nodeLabel, type Project } from '../../core/model/build'
 import { buildLineMap, segmentAt, segmentFrom, splitLines, visibleRange, type LineSegment } from '../../core/model/sourceMap'
 import { highlightLine, type Lang, type Tok } from '../../components/highlight'
+import { maskLine } from '../../core/model/mask'
 
 interface Props {
   project: Project
@@ -138,13 +139,32 @@ export function SourcePanel(props: Props) {
           <X size={15} />
         </button>
       </header>
-      <SourceBody key={file} {...props} content={src.content} />
+      {isPlanFile(project, file) ? (
+        <p className="srcpanel-note">
+          Plan JSON isn't shown here: it holds raw values, secrets included, often on one line. Select a resource to see its masked before → after
+          changes.
+        </p>
+      ) : (
+        <SourceBody key={file} {...props} content={src.content} />
+      )}
     </section>
   )
 }
 
+/** `tofu show -json` output: never echoed (raw secret values) — same rule as the details panel */
+function isPlanFile(project: Project, file: string) {
+  for (const n of project.nodes.values()) if (n.file === file && n.format === 'tfplan') return true
+  return false
+}
+
 function SourceBody({ project, file, content, selected, visibleIds, onPick, onHover }: Props & { content: string }) {
-  const lines = useMemo(() => splitLines(content), [content])
+  // lines a node marks as secret (e.g. Kubernetes Secret data) are masked, as in the details panel
+  const lines = useMemo(() => {
+    const hide = new Set<number>()
+    for (const n of project.nodes.values()) if (n.file === file) for (const l of n.maskLines ?? []) hide.add(l)
+    const raw = splitLines(content)
+    return hide.size ? raw.map((l, i) => (hide.has(i + 1) ? maskLine(l) : l)) : raw
+  }, [content, project, file])
   const lang = project.langOf(file)
   const map = useMemo(() => buildLineMap(project, file, lines.length, visibleIds), [project, file, lines, visibleIds])
   const widthCh = useMemo(() => lines.reduce((m, l) => Math.max(m, l.length), 0), [lines])

@@ -311,3 +311,55 @@ export function typeInfo(type: string): TypeInfo {
   cache.set(type, info)
   return info
 }
+
+// ---------------------------------------------------------------- Kubernetes manifests (by kind)
+
+export interface K8sKindInfo {
+  /** short label shown as the block's kind ("Deployment", "Volume claim") */
+  label: string
+  cat: Category
+  icon: string
+  desc: string
+}
+
+const K8S_KINDS: Record<string, K8sKindInfo> = {
+  Namespace: { label: 'Namespace', cat: 'container', icon: 'FolderOpen', desc: 'A named partition of the cluster that groups objects. Names only have to be unique inside a namespace, and access rules, quotas and network policies can be scoped to it.' },
+  Deployment: { label: 'Deployment', cat: 'container', icon: 'Boxes', desc: 'Keeps a set number of identical pods running from a pod template and replaces them gradually (rolling update) when the template changes. The usual choice for stateless apps.' },
+  StatefulSet: { label: 'StatefulSet', cat: 'container', icon: 'Layers', desc: 'Runs pods with stable names (name-0, name-1 …) and a persistent volume of their own each, started one at a time in order. Used for databases and other apps that keep state.' },
+  DaemonSet: { label: 'DaemonSet', cat: 'container', icon: 'Server', desc: 'Runs one copy of a pod on every node (or every matching node). Used for node agents such as log shippers, monitoring and networking.' },
+  ReplicaSet: { label: 'ReplicaSet', cat: 'container', icon: 'Copy', desc: 'Keeps a fixed number of identical pods running. Usually created and managed by a Deployment rather than written by hand.' },
+  ReplicationController: { label: 'ReplicationController', cat: 'container', icon: 'Copy', desc: 'The older predecessor of ReplicaSet: keeps a fixed number of identical pods running. Prefer a Deployment.' },
+  Job: { label: 'Job', cat: 'container', icon: 'Play', desc: 'Runs pods until a task completes successfully (a migration, a batch import …), then stops.' },
+  CronJob: { label: 'CronJob', cat: 'container', icon: 'CalendarClock', desc: 'Creates a Job on a schedule (cron syntax), e.g. nightly backups or reports.' },
+  Pod: { label: 'Pod', cat: 'container', icon: 'Box', desc: 'The smallest unit Kubernetes runs: one or more containers sharing a network address and storage. A bare Pod is not recreated if its node fails, so apps normally use a Deployment.' },
+  Service: { label: 'Service', cat: 'loadbalancer', icon: 'Shuffle', desc: 'A stable name and virtual IP in front of a changing set of pods. It load-balances across every ready pod whose labels match its selector; other pods reach it by DNS (name.namespace.svc).' },
+  Ingress: { label: 'Ingress', cat: 'loadbalancer', icon: 'Route', desc: 'HTTP(S) routing from outside the cluster: maps host names and paths to Services. An ingress controller (NGINX, Traefik, a cloud load balancer …) does the actual work.' },
+  IngressClass: { label: 'Ingress class', cat: 'loadbalancer', icon: 'Route', desc: 'Names an ingress controller so Ingresses can choose which one handles them.' },
+  ConfigMap: { label: 'ConfigMap', cat: 'utility', icon: 'FileText', desc: 'Non-secret configuration (key/value pairs or whole files) that pods read as environment variables or mounted files.' },
+  Secret: { label: 'Secret', cat: 'security', icon: 'Lock', desc: 'Sensitive data (passwords, tokens, TLS keys) that pods read as environment variables or mounted files. Values are only base64-encoded, not encrypted, unless the cluster encrypts secrets at rest. InfraLens never shows the values.' },
+  PersistentVolumeClaim: { label: 'Volume claim', cat: 'storage', icon: 'HardDrive', desc: 'A request for persistent storage (size and access mode). The cluster binds it to a disk, usually created on demand through a StorageClass; pods mount it to keep data across restarts.' },
+  PersistentVolume: { label: 'Persistent volume', cat: 'storage', icon: 'HardDrive', desc: 'A piece of storage in the cluster (a cloud disk, an NFS share …) that a volume claim can bind to.' },
+  StorageClass: { label: 'Storage class', cat: 'storage', icon: 'Database', desc: 'Describes a kind of storage (disk type, replication, reclaim policy) so volume claims can get disks created on demand.' },
+  ServiceAccount: { label: 'Service account', cat: 'identity', icon: 'UserRound', desc: 'An identity for pods. RBAC roles bound to it decide what the pods may do with the Kubernetes API; cloud providers can also map it to cloud IAM roles.' },
+  Role: { label: 'Role', cat: 'identity', icon: 'ShieldCheck', desc: 'A list of permissions (verbs on resources) inside one namespace. It does nothing until a RoleBinding grants it to someone.' },
+  ClusterRole: { label: 'Cluster role', cat: 'identity', icon: 'ShieldCheck', desc: 'A list of permissions that can apply cluster-wide or be reused in many namespaces. It does nothing until a binding grants it to someone.' },
+  RoleBinding: { label: 'Role binding', cat: 'identity', icon: 'Link2', desc: 'Grants the permissions of a Role (or ClusterRole) to users, groups or service accounts, inside one namespace.' },
+  ClusterRoleBinding: { label: 'Cluster role binding', cat: 'identity', icon: 'Link2', desc: 'Grants the permissions of a ClusterRole to users, groups or service accounts across the whole cluster.' },
+  HorizontalPodAutoscaler: { label: 'Autoscaler', cat: 'compute', icon: 'Gauge', desc: 'Adds or removes replicas of a workload automatically based on load (CPU, memory or custom metrics), between a minimum and a maximum.' },
+  NetworkPolicy: { label: 'Network policy', cat: 'security', icon: 'Shield', desc: 'Firewall rules for pods: once a pod is selected by a policy, only the traffic the policy allows can reach it (or leave it). Needs a network plugin that enforces policies.' },
+  PodDisruptionBudget: { label: 'Disruption budget', cat: 'utility', icon: 'ShieldCheck', desc: 'Limits how many pods of an app can be down at once during voluntary disruptions such as node drains and upgrades.' },
+  ResourceQuota: { label: 'Resource quota', cat: 'utility', icon: 'Gauge', desc: 'Caps the total CPU, memory, storage or object count a namespace may use.' },
+  LimitRange: { label: 'Limit range', cat: 'utility', icon: 'Gauge', desc: 'Default and maximum CPU/memory requests and limits for containers in a namespace.' },
+  CustomResourceDefinition: { label: 'CRD', cat: 'utility', icon: 'Puzzle', desc: 'Teaches the cluster a new object type (a custom resource). Usually installed with an operator or add-on, which then acts on objects of that type.' },
+}
+
+/** plain-English info for a Kubernetes kind; unknown kinds (custom resources) get a generic entry */
+export function k8sKindInfo(kind: string, apiVersion = ''): K8sKindInfo {
+  if (Object.hasOwn(K8S_KINDS, kind)) return K8S_KINDS[kind]
+  return {
+    label: kind,
+    cat: 'other',
+    icon: 'Braces',
+    desc: `A "${kind}" object${apiVersion ? ` (${apiVersion})` : ''}. Not a built-in Kubernetes kind, so it is most likely a custom resource handled by an operator or add-on.`,
+  }
+}
