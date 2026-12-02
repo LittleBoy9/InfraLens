@@ -28,3 +28,6 @@ dist-ssr
 .env.*
 !.env.example
 *.tsbuildinfo
+
+# Local Claude Code state (agent worktrees, local settings)
+.claude/
