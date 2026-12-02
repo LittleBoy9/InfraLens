@@ -7,6 +7,7 @@ import { literalValue } from '../../core/parser/hcl'
 import { CATEGORIES, providerLabel } from '../../core/model/catalog'
 import { Icon } from '../../components/Icon'
 import { CodeView } from '../../components/CodeView'
+import { maskSnippet } from '../../core/model/mask'
 import { kindColor } from './diagram/kindColor'
 
 interface Props {
@@ -64,7 +65,9 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
   const snippet = useMemo(() => {
     // plan JSON is often one huge line and holds raw secret values: never echo it
     if (!file || node.format === 'tfplan') return ''
-    return file.content.replace(/\r\n?/g, '\n').split('\n').slice(node.line - 1, node.endLine).join('\n')
+    const code = file.content.replace(/\r\n?/g, '\n').split('\n').slice(node.line - 1, node.endLine).join('\n')
+    // secret values (e.g. Kubernetes Secret data) are never shown, not even in the source
+    return maskSnippet(code, node.line, node.maskLines)
   }, [file, node])
 
   // everything downstream (would be affected by a change)
@@ -509,7 +512,7 @@ function Overview({ project, onPick, onStartSim }: Props) {
             Association/attachment (Easy view)
           </div>
           <div>
-            <span className="lg-box" /> Boxes = networks, subnets, resource groups or modules that contain other things
+            <span className="lg-box" /> Boxes = networks, subnets, resource groups, namespaces or modules that contain other things
           </div>
           <div>
             <span className="nbadge">×2</span> Created several times (<code>count</code> / <code>for_each</code>)
@@ -531,6 +534,7 @@ const ORDER_TEXT: Record<Project['primary'], string> = {
   dockerfile: 'BuildKit builds a stage once the stages it uses are done, and builds independent stages in parallel.',
   tfplan:
     'Applying the saved plan: only objects that change are steps. Creates, updates and replacements wait for what they use; a delete waits until everything that used the object has changed or gone, so deletions run in reverse dependency order. Items in the same step run in parallel. (Real Terraform starts each operation as soon as it may, so treat the steps as order, not timing.)',
+  kubernetes: 'kubectl apply sends every object at once and the cluster reconciles them; the steps show a safe order: namespaces, then config, secrets and accounts, then workloads, then the Services, Ingresses and autoscalers that point at them.',
 }
 
 function PlanChip({ action, n }: { action: PlannedChange['action']; n: number }) {
