@@ -3,14 +3,36 @@ import type { SourceFile } from '../core/model/build'
 import { WANTED_FILE } from '../core/adapters/detect'
 
 const MAX_BYTES = 1_000_000 // skip huge files (generated YAML, lock files …)
-const SKIP = /(^|\/)(\.terraform|\.git|node_modules|\.terragrunt-cache)(\/|$)/
+// tool caches, VCS folders, and macOS zip junk (__MACOSX/ folders, ._* AppleDouble files)
+export const SKIP = /(^|\/)(\.terraform|\.git|node_modules|\.terragrunt-cache|__MACOSX)(\/|$)|(^|\/)\._[^/]*$/
 const MAX_FILES = 2000
+
+/** zip entry path with Windows separators normalised, so filters and skip rules see `a/b/c` */
+export const zipPath = (name: string) => name.replace(/\\/g, '/').replace(/^\/+/, '')
+
+/** is this zip entry worth reading (wanted name, not skipped, not too big)? */
+export function wantZipEntry(path: string, uncompressedSize: number | undefined): boolean {
+  if (!WANTED_FILE(path) || SKIP.test(path)) return false
+  return uncompressedSize === undefined || uncompressedSize <= MAX_BYTES
+}
+
+// TextDecoder drops a leading UTF-8 BOM (ignoreBOM defaults to false), like File.text()
+const utf8 = new TextDecoder('utf-8')
 
 async function fromZip(file: File): Promise<SourceFile[]> {
   const zip = await JSZip.loadAsync(file)
   const out: SourceFile[] = []
-  const entries = Object.values(zip.files).filter((e) => !e.dir && WANTED_FILE(e.name) && !SKIP.test(e.name))
-  for (const e of entries.slice(0, MAX_FILES)) out.push({ path: e.name, content: await e.async('string') })
+  for (const e of Object.values(zip.files)) {
+    if (e.dir) continue
+    const path = zipPath(e.name)
+    // JSZip keeps the central-directory size on the (untyped) private `_data`; check it before inflating
+    const size = (e as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize
+    if (!wantZipEntry(path, typeof size === 'number' && size >= 0 ? size : undefined)) continue
+    const bytes = await e.async('uint8array')
+    if (bytes.byteLength > MAX_BYTES) continue
+    out.push({ path, content: utf8.decode(bytes) })
+    if (out.length >= MAX_FILES) break
+  }
   return out
 }
 
@@ -62,10 +84,13 @@ export async function readDataTransfer(dt: DataTransfer): Promise<SourceFile[]> 
   return normalize(out)
 }
 
-/** strip a shared leading folder so paths are relative to the upload root */
-export function normalize(files: SourceFile[]): SourceFile[] {
+/** strip a shared leading folder so paths are relative to the upload root (and drop skipped junk) */
+export function normalize(input: SourceFile[]): SourceFile[] {
+  const files = input
+    .map((f) => ({ path: zipPath(f.path), content: f.content.charCodeAt(0) === 0xfeff ? f.content.slice(1) : f.content }))
+    .filter((f) => !SKIP.test(f.path))
   if (!files.length) return files
-  const split = files.map((f) => f.path.replace(/\\/g, '/').replace(/^\/+/, '').split('/'))
+  const split = files.map((f) => f.path.split('/'))
   let common = 0
   const minLen = Math.min(...split.map((s) => s.length - 1))
   while (common < minLen && split.every((s) => s[common] === split[0][common])) common++

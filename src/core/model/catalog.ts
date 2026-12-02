@@ -259,7 +259,7 @@ export function providerOf(type: string): string {
 }
 
 export function providerLabel(p: string): string {
-  return PROVIDER_NAMES[p] ?? p.charAt(0).toUpperCase() + p.slice(1)
+  return (Object.hasOwn(PROVIDER_NAMES, p) ? PROVIDER_NAMES[p] : undefined) ?? p.charAt(0).toUpperCase() + p.slice(1)
 }
 
 function titleCase(s: string) {
@@ -284,7 +284,8 @@ export function typeInfo(type: string): TypeInfo {
   const hit = cache.get(type)
   if (hit) return hit
   const provider = providerOf(type)
-  const exact = EXACT[type]
+  // hasOwn: types like "constructor" / "toString" must not hit Object.prototype
+  const exact = Object.hasOwn(EXACT, type) ? EXACT[type] : undefined
   let info: TypeInfo
   if (exact) {
     info = { friendly: exact.name, category: exact.cat, description: exact.desc, icon: exact.icon ?? CATEGORIES[exact.cat].icon, provider }

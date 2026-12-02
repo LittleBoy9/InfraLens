@@ -17,7 +17,7 @@ interface Instr {
 
 /** split into logical instructions: line continuations, comments and heredocs */
 export function parseDockerfile(src: string): { instrs: Instr[]; errors: { line: number; message: string }[] } {
-  const lines = src.replace(/\r\n?/g, '\n').split('\n')
+  const lines = src.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n')
   const escapeDirective = /^#\s*escape\s*=\s*(\S)/i.exec(lines.find((l) => l.trim()) ?? '')
   const esc = escapeDirective?.[1] ?? '\\'
   const instrs: Instr[] = []
@@ -35,10 +35,11 @@ export function parseDockerfile(src: string): { instrs: Instr[]; errors: { line:
     // line continuation
     while (text.endsWith(esc) && i + 1 < lines.length) {
       text = text.slice(0, -1)
+      // comment and blank lines inside a continuation are skipped; the instruction keeps going
+      while (i + 1 < lines.length && (!lines[i + 1].trim() || lines[i + 1].trim().startsWith('#'))) i++
+      if (i + 1 >= lines.length) break
       i++
-      const next = lines[i].trim()
-      if (next.startsWith('#')) continue
-      text += ' ' + next
+      text += ' ' + lines[i].trim()
     }
     // heredocs: RUN <<EOF … EOF (possibly several)
     const heredocs = [...text.matchAll(/<<-?\s*["']?([A-Za-z_][\w]*)["']?/g)].map((m) => m[1])
