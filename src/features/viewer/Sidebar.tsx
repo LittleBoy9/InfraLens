@@ -14,6 +14,9 @@ interface Props {
   onPick: (id: string) => void
   onHover: (id: string | null) => void
   visibleIds: Set<string>
+  /** file shown in the code panel, if open */
+  openFile: string | null
+  onOpenFile: (path: string) => void
 }
 
 interface Group {
@@ -24,7 +27,7 @@ interface Group {
   items: InfraNode[]
 }
 
-export function Sidebar({ project, query, onQuery, onSubmitSearch, selected, onPick, onHover, visibleIds }: Props) {
+export function Sidebar({ project, query, onQuery, onSubmitSearch, selected, onPick, onHover, visibleIds, openFile, onOpenFile }: Props) {
   const [tab, setTab] = useState<'inventory' | 'files'>('inventory')
   const [closed, setClosed] = useState<Set<string>>(new Set(['variable', 'local', 'output', 'provider']))
 
@@ -147,11 +150,11 @@ export function Sidebar({ project, query, onQuery, onSubmitSearch, selected, onP
         ) : (
           <div className="file-list">
             {fileStats.map((f) => (
-              <div key={f.path} className="file-row" title={f.path}>
+              <button key={f.path} className={`file-row ${openFile === f.path ? 'on' : ''}`} title={`Open ${f.path}`} aria-current={openFile === f.path ? 'true' : undefined} onClick={() => onOpenFile(f.path)}>
                 <FileCode size={14} />
                 <span className="file-path mono">{f.path}</span>
                 <span className="chip">{f.path.endsWith('.tfvars') ? 'values' : `${f.count} blocks`}</span>
-              </div>
+              </button>
             ))}
             {project.rootDir ? <div className="empty-note">Root module: <code>{project.rootDir}</code></div> : null}
           </div>

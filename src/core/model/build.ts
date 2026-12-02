@@ -91,6 +91,12 @@ export interface InfraNode {
   applyAfter?: string[]
   /** source lines (1-based, in `file`) whose values must never be shown, e.g. Kubernetes Secret data */
   maskLines?: number[]
+  /**
+   * Not written out in the source: `line` only points at where it is implied or first
+   * referenced (Compose env vars, default network, host; Dockerfile base images). The
+   * code view doesn't map those lines to this node.
+   */
+  implicit?: boolean
 }
 
 
