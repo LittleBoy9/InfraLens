@@ -7,10 +7,14 @@ Supported today:
 | Format | Files | What you see |
 |---|---|---|
 | **Terraform / OpenTofu** | `.tf`, `.tofu`, `.tfvars` | Resources, modules, variables, outputs; `tofu apply` / `destroy` order |
-| **Docker Compose** | `compose.yaml`, `docker-compose*.yml` (+ overrides), `.env` | Services, networks, volumes, secrets, published ports, `depends_on` (incl. health conditions); `docker compose up` / `down` order |
+| **Terraform / OpenTofu plan** | `tofu show -json plan.out > plan.json` (or `terraform show -json`) | Real values, every `count` / `for_each` instance, the planned action per instance (create / update / replace / delete) with a before → after table, `Plan: X to add, Y to change, Z to destroy`; `tofu apply plan.out` order. `show -json` of a *state* gives a read-only current-state view |
+| **Docker Compose** | `compose.yaml`, `docker-compose*.yml` (+ overrides), `.env`, files pulled in with `include:` / `extends.file` | Services, networks, volumes, secrets, published ports, `depends_on` (incl. health conditions), `include:` (nested, conflicts flagged) and `extends:` (merged, with where each setting came from); `docker compose up` / `down` order |
 | **Dockerfile** | `Dockerfile`, `Containerfile`, `*.dockerfile` | Base images → build stages → final image, `COPY --from`, build args, skipped stages; `docker build` order |
+| **Kubernetes** | any `.yaml` manifest (multi-document, `kind: List`) | Namespaces (as boxes), Deployments / StatefulSets / DaemonSets / Jobs / CronJobs / Pods with images and replicas, Services (matched to pods by label selector), Ingress, ConfigMaps, Secrets (values never shown), volume claims, service accounts and RBAC, autoscalers, network policies, CRDs and custom resources; `kubectl apply` / `delete` order |
 
 Formats are detected automatically and linked together, e.g. a Compose service with `build: ./api` connects to the stages of `api/Dockerfile`.
+
+Kubernetes notes: Helm charts aren't rendered yet (templates with `{{ }}` are reported and skipped; run `helm template` and upload the output). `Chart.yaml`, `values.yaml`, kubeconfig and Kustomize files are ignored.
 
 Everything runs in the browser. Your files are never sent to a server.
 
@@ -47,9 +51,12 @@ npm run build      # static site in dist/ (host anywhere, no server needed)
 | **Detailed view** | The full graph: variables, locals, outputs, providers, data sources, modules, and every reference, labelled with the attribute that creates it (`vpc_id`, `subnet_ids`, …). |
 | **Modules** | Local modules (`source = "./modules/x"`) are expanded into a dashed box with their internals. Module inputs and outputs are wired through. Registry/git modules are shown as a single block. |
 | **Simulate** | Animates the real dependency order (`tofu apply`, `docker compose up`, `docker build` and their reverse). Each step handles everything whose dependencies are ready, in parallel. Play, pause, step, change speed, and turn camera-follow on or off. |
+| **Plan review** | Upload a plan JSON: each block gets a *create* / *update* / *replace* / *delete* badge (always a word; green / amber / red only reinforce it), the overview shows the CLI summary, and the details panel lists changed attributes before → after. Sensitive values are masked, unknown ones read "(known after apply)", attributes that force a replacement are flagged. The simulation applies only the changes: deletes run in reverse dependency order. |
 | **Explain anything** | Click a block for a plain-English description, file & line, apply step, *depends on* / *used by* (with the attribute), blast radius, settings, and syntax-highlighted source. |
 | **Navigate** | Hover to trace neighbours. Selecting highlights the whole upstream and downstream chain. Search, inventory by category, minimap, and Auto / → / ↓ layout. |
 | **Export** | Export menu (keyboard accessible): **PNG**, **SVG**, copy PNG to the clipboard, **Mermaid** (`.mmd` or copy; nested subgraphs, ready for GitHub/GitLab Markdown) and **draw.io** (`.drawio`, editable in diagrams.net with the same layout and containers). Files are named `<project>-<easy|detailed>.<ext>`. Dark and light themes. |
+| **Fast start** | The landing page loads only itself: the viewer (React Flow + ELK layout) and the builder are separate chunks, fetched when you hover an example, the upload area or a builder button, and JSZip only when a `.zip` is read or written. |
+| **Private** | No backend, no analytics, no third-party requests: your files are read locally and even the fonts (Geist, Geist Mono) are served from the app itself. |
 
 Keyboard: `E` easy view · `D` detailed view · `F` fit · `Space` play/pause simulation · `Esc` clear.
 
@@ -62,11 +69,15 @@ src/
 │   ├── adapters/         one reader per format → the same graph of nodes + dependencies
 │   │   ├── detect.ts     which reader handles each file (by name and content)
 │   │   ├── terraform.ts  references, local modules, tfvars
-│   │   ├── compose.ts    services, networks, volumes, ports, depends_on, ${VAR} + .env, build: links
-│   │   └── dockerfile.ts stages, base images, COPY --from / RUN --mount, ARGs
+│   │   ├── compose.ts    services, networks, volumes, ports, depends_on, ${VAR} + .env, build: links, include:
+│   │   ├── composeMerge.ts  extends: merge rules, path rebasing
+│   │   ├── kubernetes.ts manifests: namespaces, workloads, selectors, Ingress, config/secrets, HPA, RBAC, CRDs
+│   │   ├── dockerfile.ts stages, base images, COPY --from / RUN --mount, ARGs
+│   │   └── tfplan.ts     plan / state JSON: instances, planned actions, before → after, masking
 │   ├── export/           diagram as code: Mermaid flowchart, draw.io (mxGraph XML)
 │   └── model/
 │       ├── build.ts      shared node type, merges adapters, computes build steps
+│       ├── change.ts     planned actions, labels and the "Plan: …" summary
 │       ├── catalog.ts    resource types → category, icon, plain-English description
 │       ├── view.ts       Easy (containment, collapsed glue) and Detailed graphs
 │       └── layout.ts     ELK layered layout; Auto picks the direction that fits best
@@ -74,10 +85,11 @@ src/
 │   ├── landing/          start page (animated hero demo, upload, examples)
 │   ├── viewer/           diagram workspace: canvas, sidebar, details panel, simulation bar
 │   └── builder/          drag-and-drop Compose builder, generator, validator, load model
-├── components/           shared UI (Logo, Icon, CodeView, EdgeMarkers)
+├── components/           shared UI (Logo, Icon, CodeView, EdgeMarkers, ScreenLoader)
 ├── lib/files.ts          reading uploads: files, folders, .zip
-├── samples/              example projects (AWS, Azure, GCP, Docker)
-└── styles/               design tokens + app-wide styles
+├── samples/              example projects (AWS, Azure, GCP, Docker, Kubernetes, a plan JSON)
+├── styles/               design tokens + app-wide styles, self-hosted fonts
+└── screens.ts            lazy entry points for the viewer and builder (code-split)
 ```
 
 An arrow **A → B** means *B uses a value from A*, so A is created first (and destroyed last).
@@ -86,6 +98,6 @@ An arrow **A → B** means *B uses a value from A*, so A is created first (and d
 
 - Expressions are not evaluated. `count = var.n` shows as `×N`, not as N separate copies.
 - `.tf.json` files are not parsed yet.
-- Compose `include:` / `extends.file`, and Helm/Kustomize/Kubernetes YAML, are not supported yet.
+- Helm templates and Kustomize are not supported yet (Kubernetes manifests are). Remote Compose includes (git / OCI) are not fetched.
 - Secret-looking values (passwords, tokens) are masked in the details panel, but they are still in the source view.
 - Remote modules (registry/git) aren't downloaded, so they appear as one block.

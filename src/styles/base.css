@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap');
+@import './fonts.css';
 
 /* Monochrome system: black / grays / white. Colour is reserved for meaning
    (success, warning, errors, overload) and for code & charts. */
