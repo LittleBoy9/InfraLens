@@ -51,6 +51,7 @@ npm run build      # static site in dist/ (host anywhere, no server needed)
 | **Navigate** | Hover to trace neighbours. Selecting highlights the whole upstream and downstream chain. Search, inventory by category, minimap, and Auto / → / ↓ layout. |
 | **Export** | Download the current diagram as PNG. Dark and light themes. |
 | **Fast start** | The landing page loads only itself: the viewer (React Flow + ELK layout) and the builder are separate chunks, fetched when you hover an example, the upload area or a builder button, and JSZip only when a `.zip` is read or written. |
+| **Private** | No backend, no analytics, no third-party requests: your files are read locally and even the fonts (Geist, Geist Mono) are served from the app itself. |
 
 Keyboard: `E` easy view · `D` detailed view · `F` fit · `Space` play/pause simulation · `Esc` clear.
 
@@ -77,7 +78,7 @@ src/
 ├── components/           shared UI (Logo, Icon, CodeView, EdgeMarkers, ScreenLoader)
 ├── lib/files.ts          reading uploads: files, folders, .zip
 ├── samples/              example projects (AWS, Azure, GCP, Docker)
-├── styles/               design tokens + app-wide styles
+├── styles/               design tokens + app-wide styles, self-hosted fonts
 └── screens.ts            lazy entry points for the viewer and builder (code-split)
 ```
 
