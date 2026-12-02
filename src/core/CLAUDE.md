@@ -14,6 +14,8 @@ Every format becomes the same graph of `InfraNode`s:
     `config.x`, `env.VAR`, `host` (prefixed `dir/` when several compose dirs).
   - Dockerfile: `<path>#stage.<name>`, `<path>#image.<ref>` (base image),
     `<path>#arg.<NAME>`, `<path>#image` (final image).
+  - Kubernetes: `k8s.<namespace>.<Kind>.<name>` (namespace defaults to
+    `default`), cluster-scoped kinds `k8s.<Kind>.<name>` (`k8s.Namespace.shop`).
   - Use `nodeLabel(project, id)` / `displayAddr(id)` for anything shown to users.
 - `kind` — `resource | data | module | variable | local | output | provider`.
   The UI keys off kind: resources/modules are cards, variable/local/output/provider
@@ -23,13 +25,17 @@ Every format becomes the same graph of `InfraNode`s:
   shown on edges and in the details panel. `explicit` = depends_on (dashed edge).
 - Presentation overrides (all optional): `kindLabel`, `pillLabel`, `easy`
   (force visible in Easy view), `creatable` (override whether it's a build step),
-  `containerRank` (nest others inside it), `requiredHint`, `notes[]`, `secret`.
+  `containerRank` (nest others inside it), `requiredHint`, `notes[]`, `secret`,
+  `maskLines` (source lines whose values the details panel replaces with ••••,
+  via `model/mask.ts`).
 - `format` drives wording via `VERBS[format]` (button labels, `tofu apply` vs
   `docker compose up`, "Creating" vs "Starting").
 
 `buildProject(files, chosenRoot?)`:
 1. `detectFormat` per file (`adapters/detect.ts`; YAML is Compose only if it has a
-   top-level `services:` and no `apiVersion/kind/jobs/on/stages`).
+   top-level `services:` and no `apiVersion/kind/jobs/on/stages`; Kubernetes if
+   it has top-level `apiVersion:` + `kind:`, except Chart.yaml / values.yaml,
+   kubeconfig `kind: Config`, Kustomize and tool configs — `isKubernetesYaml`).
 2. Strips a UTF-8 BOM, runs adapters (each wrapped in try/catch: an adapter
    exception becomes `project.errors` entries, never a crash; Dockerfiles run
    per file), merges nodes, drops deps to missing nodes.
@@ -63,8 +69,31 @@ All return `AdapterResult { nodes, errors, unresolved, providers?, rootDir?, roo
 - `dockerfile.ts` — `parseDockerfile` (continuations, `# escape=`, heredocs).
   Stages link via `FROM <stage>`, `COPY --from`, `RUN --mount=…from=`; stages the
   final image doesn't need are `creatable:false` ("skipped by BuildKit").
+- `kubernetes.ts` — all manifests in one run (selectors cross files).
+  `parseAllDocuments` + `LineCounter` (per document, `kind: List` items get their
+  own lines). Files with `{{ }}` are Helm templates: one error, file skipped.
+  Missing `metadata.name`, non-map documents, YAML errors, duplicates → `errors`,
+  never a crash; empty docs are ignored. Edge semantics (apply order, traffic
+  flows against the arrows like Compose `depends_on`): every namespaced object
+  → its Namespace (`containerRank: 2`, so it is the Easy-view box; undeclared
+  non-default namespaces become `creatable:false` stand-ins); workloads (anything
+  with a pod template) → ConfigMaps/Secrets (env `valueFrom`, `envFrom`,
+  volumes, projected, `imagePullSecrets`), PVCs, ServiceAccount; Service →
+  workloads its selector matches (pod template labels, same namespace);
+  Ingress → backend Services + TLS Secret; HPA → `scaleTargetRef`;
+  NetworkPolicy / PDB → selected workloads (+ `from`/`to` pod peers);
+  RoleBinding → role + ServiceAccount subjects; custom resources → their CRD
+  (scope from the CRD). StatefulSet `volumeClaimTemplates` become PVC nodes that
+  depend on the StatefulSet. Env values naming a Service (`http://api:8080`)
+  only add a note — making them deps would serialise the apply waves. Refs to
+  objects not in the upload go to `unresolved` (`optional: true` and the
+  `default` ServiceAccount excepted). Secret `data`/`stringData`, secret-looking
+  env literals, secret-looking ConfigMap keys and the
+  `last-applied-configuration` annotation are redacted in attributes and listed
+  in `maskLines`. Kind descriptions/icons: `k8sKindInfo` in `catalog.ts`;
+  database-ish images reuse Compose's `SERVICE_KINDS`.
 
-### Recipe: add a format (e.g. Kubernetes)
+### Recipe: add a format
 
 1. Add to `Format` + `VERBS` + `FORMAT_LABEL` in `model/build.ts`.
 2. Teach `detectFormat` (and `WANTED_FILE` if new extensions) — be strict so
