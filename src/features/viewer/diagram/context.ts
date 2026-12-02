@@ -20,6 +20,8 @@ export interface DiagramCtx {
   sim: SimState | null
   searchHits: Set<string> | null
   showAllLabels: boolean
+  /** user prefers reduced motion: no SMIL packets, no animated camera */
+  reducedMotion: boolean
 }
 
 export const DiagramContext = createContext<DiagramCtx | null>(null)

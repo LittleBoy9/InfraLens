@@ -2,31 +2,13 @@ import { memo } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { Check, Loader2, X } from 'lucide-react'
 import { Icon } from '../../../components/Icon'
-import { CATEGORIES } from '../../../core/model/catalog'
 import type { InfraNode } from '../../../core/model/build'
 import { useDiagram, type SimStatus } from './context'
+import { kindColor } from './kindColor'
 
 export type TfNodeData = { tf: InfraNode; isContainer: boolean }
 export type TfFlowNode = Node<TfNodeData, 'tf' | 'container'>
 
-export function kindColor(n: InfraNode): string {
-  switch (n.kind) {
-    case 'variable':
-      return 'var(--c-variable)'
-    case 'local':
-      return 'var(--c-local)'
-    case 'output':
-      return 'var(--c-output)'
-    case 'provider':
-      return 'var(--c-provider)'
-    case 'module':
-      return 'var(--c-module)'
-    case 'data':
-      return 'var(--c-data)'
-    default:
-      return CATEGORIES[n.category].color
-  }
-}
 
 function countBadge(n: InfraNode) {
   if (n.count) {
@@ -147,4 +129,3 @@ export const ContainerNode = memo(function ContainerNode({ id, data }: NodeProps
   )
 })
 
-export const nodeTypes = { tf: ResourceNode, container: ContainerNode }

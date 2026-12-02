@@ -1,15 +1,18 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import {
-  Background, BackgroundVariant, Controls, MiniMap, ReactFlow, useNodesState, useReactFlow, getNodesBounds, getViewportForBounds,
+  Background, BackgroundVariant, Controls, MiniMap, ReactFlow, useNodesState, useReactFlow, getViewportForBounds,
 } from '@xyflow/react'
 import { toPng } from 'html-to-image'
 import '@xyflow/react/style.css'
 import type { ViewGraph } from '../../../core/model/view'
 import { layoutBest, type Direction, type DirectionChoice } from '../../../core/model/layout'
 import { DiagramContext, type DiagramCtx } from './context'
-import { nodeTypes, kindColor, type TfFlowNode } from './nodes'
-import { edgeTypes, type FlowEdgeT } from './edges'
+import type { TfFlowNode } from './nodes'
+import type { FlowEdgeT } from './edges'
+import { nodeTypes, edgeTypes } from './flowTypes'
+import { kindColor } from './kindColor'
 import { EdgeMarkers } from '../../../components/EdgeMarkers'
+import { useReducedMotion } from '../../../components/useReducedMotion'
 
 export interface DiagramHandle {
   focusNodes: (ids: string[], opts?: { duration?: number; maxZoom?: number }) => void
@@ -19,23 +22,29 @@ export interface DiagramHandle {
 
 interface Props {
   view: ViewGraph
-  ctx: Omit<DiagramCtx, 'focus'>
+  ctx: Omit<DiagramCtx, 'focus' | 'direction' | 'reducedMotion'>
   direction: DirectionChoice
-  /** reports the direction actually used (for AUTO) */
-  onDirection?: (d: Direction) => void
   theme: 'dark' | 'light'
   onSelect: (id: string | null) => void
   /** extra emphasis (e.g. from sidebar hover) */
   externalFocus: Set<string> | null
 }
 
-export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view, ctx, direction, onDirection, theme, onSelect, externalFocus }, ref) {
+export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view, ctx, direction, theme, onSelect, externalFocus }, ref) {
   const rf = useReactFlow<TfFlowNode, FlowEdgeT>()
   const [nodes, setNodes, onNodesChange] = useNodesState<TfFlowNode>([])
   const [hovered, setHovered] = useState<string | null>(null)
   const [laidOut, setLaidOut] = useState(false)
   const [usedDir, setUsedDir] = useState<Direction>('RIGHT')
   const layoutToken = useRef(0)
+  const reducedMotion = useReducedMotion()
+  // read inside async callbacks / imperative handlers without re-running layout
+  const reducedRef = useRef(reducedMotion)
+  useEffect(() => {
+    reducedRef.current = reducedMotion
+  }, [reducedMotion])
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [exporting, setExporting] = useState(false)
 
   // ---------- layout whenever the view or direction changes
   useEffect(() => {
@@ -46,7 +55,6 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
       if (token !== layoutToken.current) return
       const pos = res.positions
       setUsedDir(res.direction)
-      onDirection?.(res.direction)
       const depth = (id: string) => {
         let d = 0
         let p = view.nodes.find((n) => n.id === id)?.parent
@@ -79,7 +87,7 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
       const h = box?.height || 800
       const top = 48 // leave room for the hint pill at the top of the canvas
       const vp = getViewportForBounds({ x: 0, y: 0, width: res.width, height: res.height }, w, h - top, 0.08, 1.1, 0.05)
-      rf.setViewport({ ...vp, y: vp.y + top }, { duration: 450 })
+      rf.setViewport({ ...vp, y: vp.y + top }, { duration: reducedRef.current ? 0 : 450 })
     })
   }, [view, direction, setNodes, rf])
 
@@ -130,7 +138,7 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
     return out
   }, [hovered, ctx.selected, adj, view, externalFocus])
 
-  const fullCtx: DiagramCtx = useMemo(() => ({ ...ctx, direction: usedDir, focus }), [ctx, focus, usedDir])
+  const fullCtx: DiagramCtx = useMemo(() => ({ ...ctx, direction: usedDir, focus, reducedMotion }), [ctx, focus, usedDir, reducedMotion])
 
   useImperativeHandle(
     ref,
@@ -138,29 +146,50 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
       focusNodes: (ids, opts) => {
         const present = ids.filter((id) => rf.getNode(id))
         if (!present.length) return
-        rf.fitView({ nodes: present.map((id) => ({ id })), duration: opts?.duration ?? 600, padding: 0.35, maxZoom: opts?.maxZoom ?? 1.15 })
+        rf.fitView({ nodes: present.map((id) => ({ id })), duration: reducedRef.current ? 0 : (opts?.duration ?? 600), padding: 0.35, maxZoom: opts?.maxZoom ?? 1.15 })
       },
-      fit: () => rf.fitView({ padding: 0.12, duration: 500 }),
+      fit: () => rf.fitView({ padding: 0.12, duration: reducedRef.current ? 0 : 500 }),
       exportPng: async (fileName) => {
-        const el = document.querySelector('.react-flow__viewport') as HTMLElement | null
-        if (!el) return
-        const bounds = getNodesBounds(rf.getNodes())
-        const pad = 40
-        const width = Math.min(8000, Math.max(800, bounds.width * 1.5 + pad * 2))
-        const height = Math.min(8000, Math.max(600, bounds.height * 1.5 + pad * 2))
-        const vp = getViewportForBounds(bounds, width, height, 0.2, 3, pad)
-        const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0a0d14'
-        const url = await toPng(el, {
-          backgroundColor: bg,
-          width,
-          height,
-          pixelRatio: 1,
-          style: { width: `${width}px`, height: `${height}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
-        })
-        const a = document.createElement('a')
-        a.href = url
-        a.download = fileName
-        a.click()
+        const root = rootRef.current
+        const el = root?.querySelector<HTMLElement>('.react-flow__viewport')
+        if (!root || !el) return
+        // large graphs only render on-screen nodes; render everything while capturing
+        setExporting(true)
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        // arrowhead <marker>s live outside the viewport, so url(#…) wouldn't resolve in the clone
+        const markers = root.querySelector(':scope > svg.edge-markers')?.cloneNode(true) as SVGElement | undefined
+        if (markers) el.prepend(markers)
+        // html-to-image deep-clones <svg> without copying styles onto its children, so edge
+        // paths would lose their stylesheet stroke (only the arrowheads survived). Inline the
+        // computed paint for the capture and restore the original style attributes afterwards.
+        const restore = inlineSvgPaint(el)
+        try {
+          // instance method: absolute positions for nodes inside containers
+          const bounds = rf.getNodesBounds(rf.getNodes())
+          const pad = 40
+          const width = Math.min(8000, Math.max(800, bounds.width * 1.5 + pad * 2))
+          const height = Math.min(8000, Math.max(600, bounds.height * 1.5 + pad * 2))
+          const vp = getViewportForBounds(bounds, width, height, 0.2, 3, pad)
+          const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#000000'
+          const url = await toPng(el, {
+            backgroundColor: bg,
+            width,
+            height,
+            pixelRatio: 1,
+            style: { width: `${width}px`, height: `${height}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
+          })
+          const a = document.createElement('a')
+          a.href = url
+          a.download = fileName
+          a.click()
+        } catch (err) {
+          console.error('PNG export failed', err)
+          window.alert('Sorry, the PNG export failed. Try a smaller view (Easy mode) or another browser.')
+        } finally {
+          restore()
+          markers?.remove()
+          setExporting(false)
+        }
       },
     }),
     [rf],
@@ -170,7 +199,7 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
 
   return (
     <DiagramContext.Provider value={fullCtx}>
-      <div className={`diagram ${laidOut ? 'ready' : 'loading'} ${ctx.sim ? 'simulating' : ''}`}>
+      <div ref={rootRef} className={`diagram ${laidOut ? 'ready' : 'loading'} ${ctx.sim ? 'simulating' : ''}`}>
         <EdgeMarkers />
         <ReactFlow<TfFlowNode, FlowEdgeT>
           nodes={nodes}
@@ -187,7 +216,7 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
           maxZoom={2.5}
           forceColorMode={theme}
           attributionPosition="top-right"
-          onlyRenderVisibleElements={nodes.length > 400}
+          onlyRenderVisibleElements={nodes.length > 400 && !exporting}
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} color="var(--bg-grid)" />
           <Controls showInteractive={false} position="bottom-right" />
@@ -207,3 +236,23 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
     </DiagramContext.Provider>
   )
 })
+
+const SVG_PAINT = ['stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-opacity', 'fill', 'fill-opacity', 'opacity'] as const
+
+/** Copy computed SVG paint onto inline styles under `root`; returns a function that undoes it. */
+function inlineSvgPaint(root: Element): () => void {
+  const saved: [Element, string | null][] = []
+  for (const node of root.querySelectorAll('svg *')) {
+    if (!(node instanceof SVGElement) || node.closest('defs')) continue
+    const cs = getComputedStyle(node)
+    saved.push([node, node.getAttribute('style')])
+    for (const p of SVG_PAINT) node.style.setProperty(p, cs.getPropertyValue(p))
+    node.style.setProperty('animation', 'none')
+  }
+  return () => {
+    for (const [node, style] of saved) {
+      if (style === null) node.removeAttribute('style')
+      else node.setAttribute('style', style)
+    }
+  }
+}

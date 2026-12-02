@@ -944,23 +944,23 @@
 @keyframes destroying {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.55);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 55%, transparent);
     transform: translateX(0);
   }
   25% {
     transform: translateX(-1.5px);
   }
   50% {
-    box-shadow: 0 0 0 9px rgba(248, 113, 113, 0);
+    box-shadow: 0 0 0 9px transparent;
     transform: translateX(1.5px);
   }
 }
 @keyframes landed {
   0% {
-    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.6);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent);
   }
   100% {
-    box-shadow: 0 0 0 14px rgba(52, 211, 153, 0);
+    box-shadow: 0 0 0 14px transparent;
   }
 }
 
@@ -1140,21 +1140,21 @@
   background: var(--text-3);
 }
 .sim-seg.active {
-  background: linear-gradient(90deg, var(--accent) 0%, var(--text-2) 50%, var(--accent) 100%);
+  background: var(--accent);
   color: var(--accent-contrast);
-  background-size: 200% 100%;
-  animation: shimmer 1.4s linear infinite;
+  animation: seg-pulse 1.4s ease-in-out infinite;
 }
 .simbar.destroy .sim-seg.active {
   background: var(--danger);
   animation: none;
 }
-@keyframes shimmer {
-  0% {
-    background-position: 0% 0;
-  }
+@keyframes seg-pulse {
+  0%,
   100% {
-    background-position: -200% 0;
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
   }
 }
 .sim-items {
