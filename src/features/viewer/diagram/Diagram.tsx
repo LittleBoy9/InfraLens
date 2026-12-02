@@ -199,7 +199,7 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
 
   return (
     <DiagramContext.Provider value={fullCtx}>
-      <div ref={rootRef} className={`diagram ${laidOut ? 'ready' : 'loading'} ${ctx.sim ? 'simulating' : ''}`}>
+      <div ref={rootRef} className={`diagram ${laidOut ? 'ready' : 'loading'} ${ctx.sim ? 'simulating' : ''} ${ctx.diff ? 'diffing' : ''}`}>
         <EdgeMarkers />
         <ReactFlow<TfFlowNode, FlowEdgeT>
           nodes={nodes}

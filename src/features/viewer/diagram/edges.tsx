@@ -8,7 +8,7 @@ export type FlowEdgeT = Edge<FlowEdgeData, 'flow'>
 
 export const FlowEdge = memo(function FlowEdge(props: EdgeProps<FlowEdgeT>) {
   const { id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data } = props
-  const { focus, sim, mode, searchHits, showAllLabels, reducedMotion } = useDiagram()
+  const { focus, sim, mode, searchHits, showAllLabels, reducedMotion, diff } = useDiagram()
   const [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, curvature: 0.3 })
 
   const related = !!focus && focus.has(source) && focus.has(target)
@@ -33,7 +33,8 @@ export const FlowEdge = memo(function FlowEdge(props: EdgeProps<FlowEdgeT>) {
   if (related) state = sim ? state : 'hl'
 
   const kind = data?.kind ?? 'ref'
-  const cls = `fedge k-${kind} s-${state} ${dim ? 'dim' : ''} ${sim?.kind === 'destroy' ? 'destroy' : ''}`
+  const diffCls = diff ? `diff-${diff.edges.get(id) ?? 'same'}` : ''
+  const cls = `fedge k-${kind} s-${state} ${dim ? 'dim' : ''} ${sim?.kind === 'destroy' ? 'destroy' : ''} ${diffCls}`
   const marker = `url(#tv-arrow-${state === 'hl' || state === 'flowing' ? 'hl' : state === 'done' ? 'done' : 'base'})`
   const labels = data?.labels ?? []
   const showLabel = labels.length > 0 && !dim && (related || showAllLabels || (mode === 'detailed' && !focus && !sim) || kind === 'glue')

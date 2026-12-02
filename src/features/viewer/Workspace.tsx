@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
-import { ArrowDown, ArrowRight, Download, Wand2, Eye, Flame, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
+import { ArrowDown, ArrowRight, Download, Wand2, Eye, Flame, GitCompare, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
 import { buildProject, type SourceFile } from '../../core/model/build'
 import { computeView, type ViewMode } from '../../core/model/view'
 import type { DirectionChoice } from '../../core/model/layout'
@@ -10,6 +10,11 @@ import { Sidebar } from './Sidebar'
 import { DetailsPanel } from './DetailsPanel'
 import { SimBar, type SimControl } from './SimBar'
 import { Logo } from '../../components/Logo'
+import { useCompare, type CompareInput } from './diff/useCompare'
+import { CompareDialog } from './diff/CompareDialog'
+import { DiffBar } from './diff/DiffBar'
+import { DiffSidebar } from './diff/DiffSidebar'
+import { DiffDetails } from './diff/DiffDetails'
 
 interface Props {
   files: SourceFile[]
@@ -41,7 +46,11 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
   const [simCtl, setSimCtl] = useState<SimControl | null>(null)
   const diagram = useRef<DiagramHandle>(null)
 
-  const view = useMemo(() => computeView(project, mode), [project, mode])
+  // compare mode: the diagram shows both versions merged, sidebar/details show the changes
+  const cmp = useCompare(project, name, mode)
+  const [compareOpen, setCompareOpen] = useState(false)
+  const shown = cmp.diff?.merged ?? project
+  const view = useMemo(() => cmp.view ?? computeView(project, mode), [cmp.view, project, mode])
   const visibleIds = useMemo(() => new Set(view.nodes.map((n) => n.id)), [view])
 
   // ---------- simulation
@@ -126,15 +135,29 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
   const externalFocus = useMemo(() => {
     if (!sidebarHover || !visibleIds.has(sidebarHover)) return null
     const q = query.trim().toLowerCase()
-    const n = project.nodes.get(sidebarHover)
+    const n = shown.nodes.get(sidebarHover)
     if (q && (!n || (!n.id.toLowerCase().includes(q) && !n.friendly.toLowerCase().includes(q)))) return null
     return new Set([sidebarHover])
-  }, [sidebarHover, visibleIds, query, project])
+  }, [sidebarHover, visibleIds, query, shown])
 
   const ctx = useMemo(
-    () => ({ project, mode, selected, sim, searchHits, showAllLabels }),
-    [project, mode, selected, sim, searchHits, showAllLabels],
+    () => ({ project: shown, mode, selected, sim, searchHits, showAllLabels, diff: cmp.diagram }),
+    [shown, mode, selected, sim, searchHits, showAllLabels, cmp.diagram],
   )
+
+  const startCompare = (input: CompareInput) => {
+    setCompareOpen(false)
+    setSimCtl(null)
+    setSelected(null)
+    setQuery('')
+    cmp.start(input)
+  }
+  const exitCompare = () => {
+    setSelected(null)
+    cmp.exit()
+  }
+  const comparing = !!cmp.diff
+  const simBlocked = comparing ? 'Simulation is off while comparing versions. Exit compare first.' : undefined
 
   // keyboard shortcuts: never steal keys from form fields, browser shortcuts (⌘F, ⌘D…)
   // or a focused control (Space must still press the focused button)
@@ -214,13 +237,21 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
         </div>
 
         <div className="topbar-right">
-          <button className="btn primary" onClick={() => startSim('apply')} title={`Animate ${project.verbs.upCmd} step by step`}>
-            <Hammer size={14} /> {project.verbs.upLabel}
+          <button className={`btn ${comparing ? 'on-toggle' : ''}`} onClick={() => setCompareOpen(true)} title="Compare with another version (before / after)">
+            <GitCompare size={14} /> Compare…
           </button>
-          <button className="btn" onClick={() => startSim('destroy')} title={`Animate ${project.verbs.downCmd} step by step`}>
-            <Flame size={14} /> {project.verbs.downLabel}
-          </button>
-          <button className="btn icon" onClick={() => diagram.current?.exportPng(`${name.replace(/[^\w.-]+/g, '_')}-${mode}.png`)} title="Export PNG">
+          {/* a disabled button shows no tooltip in some browsers, so the wrapper carries it */}
+          <span className="btn-tip" title={simBlocked}>
+            <button className="btn primary" disabled={comparing} onClick={() => startSim('apply')} title={simBlocked ? undefined : `Animate ${project.verbs.upCmd} step by step`}>
+              <Hammer size={14} /> {project.verbs.upLabel}
+            </button>
+          </span>
+          <span className="btn-tip" title={simBlocked}>
+            <button className="btn" disabled={comparing} onClick={() => startSim('destroy')} title={simBlocked ? undefined : `Animate ${project.verbs.downCmd} step by step`}>
+              <Flame size={14} /> {project.verbs.downLabel}
+            </button>
+          </span>
+          <button className="btn icon" onClick={() => diagram.current?.exportPng(`${name.replace(/[^\w.-]+/g, '_')}-${comparing ? 'diff' : mode}.png`)} title="Export PNG">
             <Download size={15} />
           </button>
           <button className="btn icon" onClick={onTheme} title="Toggle theme">
@@ -233,41 +264,49 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
       </header>
 
       <div className="ws-body">
-        <Sidebar
-          project={project}
-          query={query}
-          onQuery={setQuery}
-          onSubmitSearch={() => {
-            if (searchHits?.size) {
-              const first = view.nodes.find((n) => searchHits.has(n.id) && !n.isContainer) ?? view.nodes.find((n) => searchHits.has(n.id))
-              if (first) pick(first.id)
-            }
-          }}
-          selected={selected}
-          onPick={pick}
-          onHover={setSidebarHover}
-          visibleIds={visibleIds}
-        />
+        {cmp.diff ? (
+          <DiffSidebar diff={cmp.diff} selected={selected} onPick={pick} onHover={setSidebarHover} visibleIds={visibleIds} />
+        ) : (
+          <Sidebar
+            project={project}
+            query={query}
+            onQuery={setQuery}
+            onSubmitSearch={() => {
+              if (searchHits?.size) {
+                const first = view.nodes.find((n) => searchHits.has(n.id) && !n.isContainer) ?? view.nodes.find((n) => searchHits.has(n.id))
+                if (first) pick(first.id)
+              }
+            }}
+            selected={selected}
+            onPick={pick}
+            onHover={setSidebarHover}
+            visibleIds={visibleIds}
+          />
+        )}
         <main className="canvas">
           {view.nodes.length === 0 ? (
             <div className="canvas-empty">
-              <p>No resources found in the uploaded files.</p>
+              <p>{comparing ? 'No differences to show.' : 'No resources found in the uploaded files.'}</p>
               {project.errors.length ? <p className="muted">{project.errors.length} parse errors. See the overview panel.</p> : null}
             </div>
           ) : (
             <Diagram ref={diagram} view={view} ctx={ctx} direction={direction} theme={theme} onSelect={setSelected} externalFocus={externalFocus} />
           )}
-          <div className="canvas-hint">
-            {mode === 'easy' ? (
-              <>
-                <b>Easy view</b>: {view.nodes.length} blocks. Variables, lookups &amp; glue resources are hidden ({view.hiddenCount}).
-              </>
-            ) : (
-              <>
-                <b>Detailed view</b>: all {view.nodes.length} blocks and {view.edges.length} references.
-              </>
+          {cmp.diff && cmp.names ? (
+            <DiffBar diff={cmp.diff} names={cmp.names} onlyChanges={cmp.onlyChanges} onOnlyChanges={cmp.setOnlyChanges} onSwap={cmp.swap} onExit={exitCompare} />
+          ) : (
+            <div className="canvas-hint">
+              {mode === 'easy' ? (
+                <>
+                  <b>Easy view</b>: {view.nodes.length} blocks. Variables, lookups &amp; glue resources are hidden ({view.hiddenCount}).
+                </>
+              ) : (
+                <>
+                  <b>Detailed view</b>: all {view.nodes.length} blocks and {view.edges.length} references.
+                </>
             )}
           </div>
+          )}
           {simCtl ? (
             <SimBar
               project={project}
@@ -279,16 +318,29 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
             />
           ) : null}
         </main>
-        <DetailsPanel
-          project={project}
-          selected={selected}
-          onPick={pick}
-          onClose={() => setSelected(null)}
-          visibleIds={visibleIds}
-          onShowDetailed={() => setMode('detailed')}
-          onStartSim={() => startSim('apply')}
-        />
+        {cmp.diff && cmp.names ? (
+          <DiffDetails
+            diff={cmp.diff}
+            names={cmp.names}
+            selected={selected}
+            onPick={pick}
+            onClose={() => setSelected(null)}
+            visibleIds={visibleIds}
+            onShowDetailed={() => setMode('detailed')}
+          />
+        ) : (
+          <DetailsPanel
+            project={project}
+            selected={selected}
+            onPick={pick}
+            onClose={() => setSelected(null)}
+            visibleIds={visibleIds}
+            onShowDetailed={() => setMode('detailed')}
+            onStartSim={() => startSim('apply')}
+          />
+        )}
       </div>
+      {compareOpen ? <CompareDialog currentName={name} onCancel={() => setCompareOpen(false)} onCompare={startCompare} /> : null}
     </div>
   )
 }

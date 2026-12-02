@@ -1,0 +1,376 @@
+/* =============================== COMPARE (DIFF) MODE
+   Colour only for meaning: --ok = added, --danger = removed, --warn = changed,
+   and every coloured mark also carries text (+ added / − removed / ~ changed). */
+
+/* ---------------- status pill (canvas badges, sidebar, details) */
+.ndiff {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-family: 'Geist Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid currentColor;
+  background: var(--panel);
+  color: var(--text-2);
+}
+.ndiff.added {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, var(--panel));
+}
+.ndiff.removed {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, var(--panel));
+}
+.ndiff.changed {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
+}
+.ndiff.unchanged {
+  color: var(--text-3);
+  border-color: var(--border-strong);
+}
+
+/* badge on a diagram node */
+.tnode > .ndiff {
+  position: absolute;
+  top: -10px;
+  right: 10px;
+}
+.tcontainer-head .ndiff {
+  margin-left: auto;
+}
+
+/* ---------------- node states */
+.tnode.diff-unchanged {
+  opacity: 0.38;
+}
+.tnode.diff-unchanged:hover,
+.tnode.diff-unchanged.is-selected {
+  opacity: 0.85;
+}
+.tcontainer.diff-unchanged {
+  opacity: 0.7;
+}
+.tnode.diff-added,
+.tcontainer.diff-added {
+  border-color: var(--ok);
+}
+.tnode.diff-changed,
+.tcontainer.diff-changed {
+  border-color: var(--warn);
+}
+.tnode.diff-removed,
+.tcontainer.diff-removed {
+  border-color: var(--danger);
+  border-style: dashed;
+  opacity: 0.62;
+}
+.tnode.diff-removed .tnode-name {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+/* selection / search still win over the diff dimming */
+.diffing .is-dim {
+  opacity: 0.16;
+}
+
+/* ---------------- edges */
+.diffing .fedge.diff-same {
+  opacity: 0.4;
+}
+.fedge.diff-added,
+.lg-edge.diff-added {
+  stroke: var(--ok) !important;
+  stroke-width: 2.2 !important;
+}
+.fedge.diff-removed,
+.lg-edge.diff-removed {
+  stroke: var(--danger) !important;
+  stroke-dasharray: 5 5;
+  opacity: 0.7;
+}
+
+/* ---------------- bar at the top of the canvas */
+.diff-bar {
+  position: absolute;
+  top: 10px;
+  /* centred without translate so it may use the whole canvas width */
+  left: 12px;
+  right: 12px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 0 auto;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 6px 5px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  backdrop-filter: blur(6px);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+}
+.diff-bar .btn {
+  height: 28px;
+  flex: none;
+}
+.diff-bar-names {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-3);
+}
+.diff-bar-names b {
+  color: var(--text);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diff-side {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.diff-counts {
+  flex: none;
+  display: inline-flex;
+  gap: 8px;
+  font-family: 'Geist Mono', monospace;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.dcount.added {
+  color: var(--ok);
+}
+.dcount.removed {
+  color: var(--danger);
+}
+.dcount.changed {
+  color: var(--warn);
+}
+@media (max-width: 1100px) {
+  .diff-bar-names {
+    display: none;
+  }
+}
+
+/* ---------------- sidebar */
+.diff-summary {
+  padding: 14px 14px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.diff-summary-title {
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+.diff-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.dstat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.dstat b {
+  font-size: 16px;
+  color: var(--text);
+}
+.dstat.added span {
+  color: var(--ok);
+}
+.dstat.removed span {
+  color: var(--danger);
+}
+.dstat.changed span {
+  color: var(--warn);
+}
+.diff-edges {
+  margin-top: 8px;
+  font-size: 11.5px;
+}
+.diff-head {
+  cursor: default;
+}
+.diff-head:hover {
+  background: none;
+}
+
+/* ---------------- details */
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  border: 1px solid var(--border);
+}
+.diff-table th,
+.diff-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  word-break: break-word;
+}
+.diff-table thead th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  background: var(--panel-2);
+}
+.diff-table tbody th {
+  font-weight: 500;
+  color: var(--text-2);
+  width: 36%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diff-table td.old {
+  color: var(--danger);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.diff-table td.new {
+  color: var(--ok);
+}
+.diff-table td.absent {
+  color: var(--text-3);
+  font-style: italic;
+}
+.diff-masked {
+  color: var(--text-3);
+}
+.diff-legend .ndiff {
+  min-width: 82px;
+}
+
+/* ---------------- compare dialog */
+.cmp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+}
+.cmp-dialog {
+  width: min(520px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.cmp-dialog > p {
+  margin: 8px 0 14px;
+  line-height: 1.5;
+}
+.cmp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cmp-head h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+}
+.cmp-sides {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.cmp-sides legend {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
+.cmp-sides label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  cursor: pointer;
+}
+.cmp-sides label.on {
+  border-color: var(--text-3);
+  background: var(--accent-soft);
+}
+.cmp-sides input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.cmp-sides em {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.cmp-note {
+  font-size: 12px;
+  color: var(--text-2);
+  margin: 10px 0 14px;
+}
+.cmp-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  color: var(--text-2);
+  text-align: center;
+}
+.cmp-drop.drag {
+  border-color: var(--text);
+  background: var(--accent-soft);
+}
+.cmp-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.cmp-error {
+  margin-top: 10px;
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tnode.diff-unchanged,
+  .fedge.diff-added,
+  .fedge.diff-removed {
+    transition: none;
+  }
+}
+
+/* wrapper that carries the tooltip of a disabled topbar button */
+.btn-tip {
+  display: inline-flex;
+}

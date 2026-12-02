@@ -2,12 +2,19 @@ import { createContext, useContext } from 'react'
 import type { Project } from '../../../core/model/build'
 import type { ViewMode } from '../../../core/model/view'
 import type { Direction } from '../../../core/model/layout'
+import type { DiffStatus, EdgeDiffStatus } from '../../../core/model/diff'
 
 export type SimStatus = 'pending' | 'active' | 'done'
 
 export interface SimState {
   kind: 'apply' | 'destroy'
   status: Map<string, SimStatus>
+}
+
+/** compare mode: status per node id / view edge id (edges absent = in both versions) */
+export interface DiagramDiff {
+  nodes: Map<string, DiffStatus>
+  edges: Map<string, EdgeDiffStatus>
 }
 
 export interface DiagramCtx {
@@ -20,6 +27,7 @@ export interface DiagramCtx {
   sim: SimState | null
   searchHits: Set<string> | null
   showAllLabels: boolean
+  diff: DiagramDiff | null
   /** user prefers reduced motion: no SMIL packets, no animated camera */
   reducedMotion: boolean
 }
