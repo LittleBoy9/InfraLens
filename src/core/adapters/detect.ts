@@ -1,6 +1,7 @@
 import type { Format, SourceFile } from '../model/build'
 
-const base = (p: string) => p.split('/').pop() ?? p
+// accept Windows separators too (zips made on Windows can contain `a\\b`)
+const base = (p: string) => p.split(/[\\/]/).pop() ?? p
 
 export const isDockerfileName = (p: string) => /^(Dockerfile|Containerfile)(\.[\w.-]+)?$|\.(dockerfile|containerfile)$/i.test(base(p))
 export const isYamlName = (p: string) => /\.ya?ml$/i.test(p)
@@ -19,4 +20,4 @@ export function detectFormat(f: SourceFile): Format | undefined {
 }
 
 /** File names worth reading from an upload */
-export const WANTED_FILE = (p: string) => /\.(tf|tofu|tfvars|ya?ml)$/i.test(p) || isDockerfileName(p) || /(^|\/)\.env(\.[\w.-]+)?$/.test(p)
+export const WANTED_FILE = (p: string) => /\.(tf|tofu|tfvars|ya?ml)$/i.test(p) || isDockerfileName(p) || /(^|[\\/])\.env(\.[\w.-]+)?$/.test(p)

@@ -30,9 +30,13 @@ Every format becomes the same graph of `InfraNode`s:
 `buildProject(files, chosenRoot?)`:
 1. `detectFormat` per file (`adapters/detect.ts`; YAML is Compose only if it has a
    top-level `services:` and no `apiVersion/kind/jobs/on/stages`).
-2. Runs adapters, merges nodes, drops deps to missing nodes.
+2. Strips a UTF-8 BOM, runs adapters (each wrapped in try/catch: an adapter
+   exception becomes `project.errors` entries, never a crash; Dockerfiles run
+   per file), merges nodes, drops deps to missing nodes.
 3. **Build order**: collapses deps through non-creatable nodes (vars, locals,
-   outputs, expanded modules, `creatable:false`) into `applyDeps`, then
+   outputs, expanded modules, `creatable:false`) into `applyDeps` — a dep on an
+   expanded module (`depends_on = [module.x]`) expands to every creatable node
+   inside it — then
    `wave = longest path` (cycle-safe). `waves[i]` = things done in parallel at step i.
 4. `primary` format = most creatable nodes → `project.verbs`.
 
@@ -44,11 +48,16 @@ All return `AdapterResult { nodes, errors, unresolved, providers?, rootDir?, roo
   never evaluates expressions). `scanRefs` finds traversals in code with string
   literals blanked by `codeOnly`. Local modules (`source = "./..."` present in the
   upload) are expanded with an id prefix; module call arguments feed the child's
-  `var.*`; `module.m.out` resolves to `module.m.output.out`. Root module =
+  `var.*`; `module.m.out` resolves to `module.m.output.out`. `override.tf` /
+  `*_override.tf` merge into the matching block (`mergeOverrides`: attributes by
+  name, nested block types wholesale). `provider = x.alias` resolves after all
+  files are read. Root module =
   shallowest dir not used as a module (user can switch when several).
 - `compose.ts` — `yaml` `parseDocument` + `LineCounter` for line numbers;
   override files merge onto base. `${VAR}` / `${VAR:-x}` / `${VAR:?msg}` →
-  `env.*` nodes valued from `.env`. Services on a single network nest in it
+  `env.*` nodes valued from the file named exactly `.env` in the compose file's
+  directory (`.env.example` etc. are ignored). List settings go through
+  `asArray` (scalars, maps, null entries tolerated). Services on a single network nest in it
   (`containerRank: 3`). Profiled services are `creatable: false` (plain
   `compose up` skips them). Secret-looking env values are masked in attributes.
 - `dockerfile.ts` — `parseDockerfile` (continuations, `# escape=`, heredocs).
@@ -82,6 +91,10 @@ entries for common AWS/Azure/GCP/K8s types, regex `RULES` for the long tail
   (same module only; multiple candidates → common ancestor); edges implied by
   nesting are dropped.
 - Detailed: everything, every edge labelled; only expanded modules are boxes.
+- Both: a reference to an expanded module is an edge to its box (not passed
+  through), and the box's own deps (`depends_on`, `count`) are drawn into it.
+  Module boxes never nest by container rank. Catalog/rank lookups use
+  `Object.hasOwn` (types like `constructor` must not hit the prototype).
 - Layout: ELK layered with `INCLUDE_CHILDREN`; edges placed in their LCA
   container; `layoutBest('AUTO')` lays out both directions and keeps the one
   that fits the canvas at a larger zoom (DOWN must win by >10%).

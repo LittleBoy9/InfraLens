@@ -33,7 +33,7 @@ export interface HclFile {
 }
 
 const isIdentStart = (c: string) => /[A-Za-z_]/.test(c)
-const isIdentChar = (c: string) => /[A-Za-z0-9_\-]/.test(c)
+const isIdentChar = (c: string) => /[A-Za-z0-9_-]/.test(c)
 
 class Parser {
   src: string
@@ -43,7 +43,8 @@ class Parser {
   errors: { line: number; message: string }[] = []
 
   constructor(src: string, file: string) {
-    this.src = src.replace(/\r\n?/g, '\n')
+    // drop a UTF-8 BOM so the first block parses (line numbers are unaffected)
+    this.src = src.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
     this.file = file
     for (let i = 0; i < this.src.length; i++) if (this.src[i] === '\n') this.lineStarts.push(i + 1)
   }
@@ -106,6 +107,8 @@ class Parser {
       } else if (c === '"') {
         this.pos++
         return
+      } else if ((c === '$' || c === '%') && this.peek(1) === c && this.peek(2) === '{') {
+        this.pos += 3 // $${ / %%{ are escapes for a literal ${ / %{
       } else if ((c === '$' || c === '%') && this.peek(1) === '{') {
         this.pos += 2
         this.skipTemplateExpr()
@@ -299,6 +302,10 @@ export function codeOnly(expr: string): string {
       if (expr[i] === '\\') {
         out += '  '
         i += 2
+      } else if ((expr[i] === '$' || expr[i] === '%') && expr[i + 1] === expr[i] && expr[i + 2] === '{') {
+        // $${ / %%{ are literal text, not an interpolation
+        out += '   '
+        i += 3
       } else if ((expr[i] === '$' || expr[i] === '%') && expr[i + 1] === '{') {
         out += '  '
         i += 2

@@ -141,7 +141,11 @@ export interface Project {
 export const isCreatable = (n: InfraNode) =>
   n.creatable ?? (n.kind === 'resource' || n.kind === 'data' || (n.kind === 'module' && !n.expanded))
 
-export function buildProject(files: SourceFile[], chosenRoot?: string): Project {
+/** remove a UTF-8 byte-order mark (Windows editors add one) so the first line parses */
+export const stripBom = (s: string) => (s.charCodeAt(0) === 0xfeff ? s.slice(1) : s)
+
+export function buildProject(input: SourceFile[], chosenRoot?: string): Project {
+  const files = input.map((f) => (f.content.charCodeAt(0) === 0xfeff ? { path: f.path, content: stripBom(f.content) } : f))
   const byFormat: Record<Format, SourceFile[]> = { terraform: [], compose: [], dockerfile: [] }
   const extras: SourceFile[] = [] // .tfvars, .env …
   const langs = new Map<string, ReturnType<Project['langOf']>>()
@@ -164,30 +168,52 @@ export function buildProject(files: SourceFile[], chosenRoot?: string): Project 
   let rootCandidates: string[] = []
   const formats: Format[] = []
 
-  const merge = (fmt: Format, r: AdapterResult) => {
+  const merge = (fmt: Format, run: () => AdapterResult, inputs: SourceFile[]) => {
+    let r: AdapterResult
+    try {
+      r = run()
+    } catch (e) {
+      // one malformed file must never take the whole viewer down
+      for (const f of inputs) errors.push({ file: f.path, line: 1, message: `Could not read this ${FORMAT_LABEL[fmt]} file: ${(e as Error)?.message ?? String(e)}` })
+      return
+    }
     if (!r.nodes.length && !r.errors.length) return
-    formats.push(fmt)
+    if (!formats.includes(fmt)) formats.push(fmt)
     for (const n of r.nodes) nodes.set(n.id, n)
     errors.push(...r.errors)
     unresolved.push(...r.unresolved)
   }
 
-  if (byFormat.terraform.length) {
-    const r = terraformAdapter([...byFormat.terraform, ...extras.filter((f) => /\.tfvars$/.test(f.path))], chosenRoot)
-    merge('terraform', r)
-    providers = r.providers ?? []
-    rootDir = r.rootDir ?? ''
-    rootCandidates = r.rootCandidates ?? []
+  // each adapter runs per file where possible, so a crash only loses that file
+  const runEach = (fmt: Format, list: SourceFile[], adapter: (fs: SourceFile[]) => AdapterResult) => {
+    for (const f of list) merge(fmt, () => adapter([f]), [f])
   }
-  if (byFormat.dockerfile.length) merge('dockerfile', dockerfileAdapter(byFormat.dockerfile))
+
+  if (byFormat.terraform.length) {
+    // Terraform needs all files together (modules, cross-file refs)
+    merge(
+      'terraform',
+      () => {
+        const r = terraformAdapter([...byFormat.terraform, ...extras.filter((f) => /\.tfvars$/.test(f.path))], chosenRoot)
+        providers = r.providers ?? []
+        rootDir = r.rootDir ?? ''
+        rootCandidates = r.rootCandidates ?? []
+        return r
+      },
+      byFormat.terraform,
+    )
+  }
+  if (byFormat.dockerfile.length) runEach('dockerfile', byFormat.dockerfile, dockerfileAdapter)
   if (byFormat.compose.length) {
     merge(
       'compose',
-      composeAdapter(byFormat.compose, {
-        envFiles: extras.filter((f) => /(^|\/)\.env(\.[\w.-]+)?$/.test(f.path)),
-        // lets services that `build:` a folder link to the Dockerfile in it
-        dockerfiles: byFormat.dockerfile.map((f) => f.path),
-      }),
+      () =>
+        composeAdapter(byFormat.compose, {
+          envFiles: extras.filter((f) => /(^|\/)\.env$/.test(f.path)),
+          // lets services that `build:` a folder link to the Dockerfile in it
+          dockerfiles: byFormat.dockerfile.map((f) => f.path),
+        }),
+      byFormat.compose,
     )
   }
 
@@ -196,6 +222,10 @@ export function buildProject(files: SourceFile[], chosenRoot?: string): Project 
 
   // ---------- build order: collapse deps through non-creatable nodes
   const applyDeps = new Map<string, Set<string>>()
+  // creatable nodes inside each expanded module (incl. nested modules), for depends_on = [module.x]
+  const moduleContents = new Map<string, string[]>()
+  for (const n of nodes.values())
+    if (isCreatable(n)) for (const mid of n.modulePath) (moduleContents.get(mid) ?? moduleContents.set(mid, []).get(mid)!).push(n.id)
   const collapse = (id: string, seen: Set<string>): Set<string> => {
     const out = new Set<string>()
     const n = nodes.get(id)
@@ -206,7 +236,11 @@ export function buildProject(files: SourceFile[], chosenRoot?: string): Project 
       const t = nodes.get(d.target)
       if (!t) continue
       if (isCreatable(t)) out.add(t.id)
-      else for (const x of collapse(t.id, seen)) out.add(x)
+      else {
+        // a reference to an expanded module waits for everything inside it
+        if (t.kind === 'module' && t.expanded) for (const x of moduleContents.get(t.id) ?? []) out.add(x)
+        for (const x of collapse(t.id, seen)) out.add(x)
+      }
     }
     return out
   }

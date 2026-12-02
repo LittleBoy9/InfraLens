@@ -30,7 +30,7 @@ export interface ViewGraph {
 }
 
 const isGlue = (n: InfraNode) => n.format === 'terraform' && n.kind === 'resource' && GLUE_PATTERN.test(n.type)
-const rankOf = (n: InfraNode) => n.containerRank ?? CONTAINER_RANK[n.type]
+const rankOf = (n: InfraNode) => n.containerRank ?? (Object.hasOwn(CONTAINER_RANK, n.type) ? CONTAINER_RANK[n.type] : undefined)
 
 function sizeFor(n: InfraNode, mode: ViewMode) {
   if (n.kind === 'variable' || n.kind === 'local' || n.kind === 'output' || n.kind === 'provider') return { width: 200, height: 50 }
@@ -49,7 +49,9 @@ export function computeView(project: Project, mode: ViewMode): ViewGraph {
     else if (n.easy || (n.kind === 'resource' && !isGlue(n)) || n.kind === 'module') visible.add(n.id)
   }
 
-  const passThrough = (n: InfraNode) => !visible.has(n.id) || (n.kind === 'module' && n.expanded)
+  // expanded modules are drawn as boxes: a reference to one (depends_on = [module.x], or
+  // module.x.out without a matching output) becomes an edge to the box itself
+  const passThrough = (n: InfraNode) => !visible.has(n.id)
 
   // collapse deps through hidden nodes, keep first `via` label
   const memo = new Map<string, Map<string, { via: string; explicit: boolean }>>()
@@ -90,13 +92,10 @@ export function computeView(project: Project, mode: ViewMode): ViewGraph {
 
   if (mode === 'detailed') {
     for (const n of nodes.values()) {
-      if (!visible.has(n.id) || (n.kind === 'module' && n.expanded)) continue
+      if (!visible.has(n.id)) continue
       for (const d of n.deps) {
         const t = nodes.get(d.target)
-        if (!t) continue
-        if (t.kind === 'module' && t.expanded) {
-          for (const [k, v] of visibleDeps(t.id)) addEdge(k, n.id, v.via, v.explicit ? 'explicit' : 'ref')
-        } else addEdge(t.id, n.id, d.via, d.explicit ? 'explicit' : 'ref')
+        if (t) addEdge(t.id, n.id, d.via, d.explicit ? 'explicit' : 'ref')
       }
     }
   } else {
@@ -107,7 +106,7 @@ export function computeView(project: Project, mode: ViewMode): ViewGraph {
         for (let i = 1; i < vd.length; i++) addEdge(vd[i], vd[0], label, 'glue')
         continue
       }
-      if (!visible.has(n.id) || (n.kind === 'module' && n.expanded)) continue
+      if (!visible.has(n.id)) continue
       for (const [k, v] of visibleDeps(n.id)) addEdge(k, n.id, v.via, v.explicit ? 'explicit' : 'ref')
     }
   }
@@ -135,6 +134,11 @@ export function computeView(project: Project, mode: ViewMode): ViewGraph {
       if (parent.has(id)) return parent.get(id)
       const n = nodes.get(id)!
       if (resolving.has(id)) return moduleParent(n)
+      if (n.kind === 'module' && n.expanded) {
+        // module boxes stay where their module call is; only resources nest by rank
+        parent.set(id, moduleParent(n))
+        return moduleParent(n)
+      }
       resolving.add(id)
       const ownRank = rankOf(n) ?? 100
       let best: string[] = []

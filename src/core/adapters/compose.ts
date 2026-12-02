@@ -38,6 +38,11 @@ const SERVICE_KINDS: [RegExp, Category, string, string][] = [
   [/(keycloak|vault|authelia|authentik|oauth2-proxy|dex)/, 'identity', 'KeyRound', 'Auth / secrets'],
 ]
 
+/** list-valued settings written wrong (a scalar, a map, null entries) must not crash the build */
+const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined) : v === null || v === undefined ? [] : typeof v === 'object' ? [] : [v])
+
+const asMap = <T>(v: unknown): Record<string, T> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, T>) : {})
+
 const INTERP = /\$\$|\$\{([A-Za-z_]\w*)(?:(:?[-?+])([^}]*))?\}|\$([A-Za-z_]\w*)/g
 
 /** compact one-line rendering of a YAML value, masking secret-looking env values */
@@ -83,8 +88,10 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
     const js = (doc.toJS({ maxAliasCount: 1000 }) ?? {}) as Record<string, unknown>
     if (!js || typeof js !== 'object') continue
     const env = new Map<string, string>()
-    for (const ef of opts.envFiles) if (dirOf(ef.path) === dir) for (const [k, v] of parseEnv(ef.content)) env.set(k, v)
-    const envFileName = opts.envFiles.find((e) => dirOf(e.path) === dir)?.path.split('/').pop() ?? '.env'
+    // Compose only reads a file named exactly `.env` next to the compose file (.env.example etc. are ignored)
+    const envFile = opts.envFiles.find((e) => e.path === (dir ? `${dir}/.env` : '.env'))
+    if (envFile) for (const [k, v] of parseEnv(envFile.content)) env.set(k, v)
+    const envFileName = '.env'
 
     // ---- line helpers
     const lineOf = (offset: number) => lc.linePos(offset).line
@@ -180,10 +187,9 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
     // ---- top-level networks / volumes / secrets / configs
     const topLevel = (key: 'networks' | 'volumes' | 'secrets' | 'configs') => {
       const map = section(key)
-      const obj = (js[key] ?? {}) as Record<string, Record<string, unknown> | null>
-      for (const [name, def] of Object.entries(obj)) {
+      for (const [name, def] of Object.entries(asMap<unknown>(js[key]))) {
         const sp = span(map, name)
-        const d = def ?? {}
+        const d = asMap<unknown>(def)
         const external = !!d.external
         const meta = {
           networks: { cat: 'network' as Category, icon: 'Network', label: 'Network', desc: `A private virtual network (${String(d.driver ?? 'bridge')} driver). Containers on the same network can reach each other by service name.` },
@@ -216,14 +222,14 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
 
     // ---- services
     const servicesMap = section('services')
-    const services = (js.services ?? {}) as Record<string, Record<string, unknown> | null>
+    const services = asMap<unknown>(js.services)
     let usesDefaultNet = false
     let publishes = false
     const hostId = `${P}host`
     const networkDeps: [InfraNode, string][] = []
 
     for (const [name, raw] of Object.entries(services)) {
-      const svc = raw ?? {}
+      const svc = asMap<unknown>(raw)
       const svcAst = pairIn(servicesMap, name)?.value
       const sp = span(servicesMap, name)
       const image = typeof svc.image === 'string' ? svc.image : undefined
@@ -250,19 +256,18 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
 
       // depends_on: start order (with health conditions)
       const dependsOn = svc.depends_on
-      const depList: [string, string | undefined][] = Array.isArray(dependsOn)
-        ? dependsOn.map((d) => [String(d), undefined])
-        : dependsOn && typeof dependsOn === 'object'
-          ? Object.entries(dependsOn as Record<string, { condition?: string }>).map(([k, v]) => [k, v?.condition])
-          : []
+      const depList: [string, string | undefined][] =
+        dependsOn && typeof dependsOn === 'object' && !Array.isArray(dependsOn)
+          ? Object.entries(dependsOn as Record<string, { condition?: string } | null>).map(([k, v]) => [k, v?.condition])
+          : asArray(dependsOn).map((d) => [String(d), undefined])
       for (const [dep, cond] of depList) {
         const label = cond === 'service_healthy' ? 'depends_on (healthy)' : cond === 'service_completed_successfully' ? 'depends_on (completed)' : 'depends_on'
         addDep(n, { target: `${P}service.${dep}`, via: label, explicit: true })
         if (cond === 'service_healthy') notes.push(`Waits until "${dep}" reports healthy before starting.`)
         if (cond === 'service_completed_successfully') notes.push(`Waits until "${dep}" has run to completion (e.g. a migration job) before starting.`)
       }
-      for (const l of (svc.links as string[] | undefined) ?? []) addDep(n, { target: `${P}service.${String(l).split(':')[0]}`, via: 'links', explicit: false })
-      for (const v of (svc.volumes_from as string[] | undefined) ?? []) {
+      for (const l of asArray(svc.links)) addDep(n, { target: `${P}service.${String(l).split(':')[0]}`, via: 'links', explicit: false })
+      for (const v of asArray(svc.volumes_from)) {
         const s = String(v).split(':')[0]
         if (s !== 'container') addDep(n, { target: `${P}service.${s}`, via: 'volumes_from', explicit: false })
       }
@@ -272,16 +277,16 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       if (ext?.service && !ext.file) addDep(n, { target: `${P}service.${ext.service}`, via: 'extends', explicit: false })
 
       // networks
-      const nets = Array.isArray(svc.networks) ? (svc.networks as string[]) : svc.networks ? Object.keys(svc.networks as object) : []
-      if (!nets.length && !netMode) {
-        usesDefaultNet = true
-        networkDeps.push([n, 'default'])
-      }
-      for (const net of nets) networkDeps.push([n, String(net)])
+      const nets = svc.networks && typeof svc.networks === 'object' && !Array.isArray(svc.networks) ? Object.keys(svc.networks) : asArray(svc.networks).map(String)
+      if (!nets.length && !netMode) networkDeps.push([n, 'default'])
+      for (const net of nets) networkDeps.push([n, net])
+      // `default` named explicitly (networks: [default, backend]) is still the auto-created network
+      if ((!nets.length && !netMode) || nets.includes('default')) usesDefaultNet = true
       if (netMode === 'host') notes.push('Uses the host network directly (network_mode: host): no network isolation.')
 
       // volumes
-      for (const v of (svc.volumes as (string | { type?: string; source?: string; target?: string })[] | undefined) ?? []) {
+      for (const raw of asArray(svc.volumes)) {
+        const v = (typeof raw === 'object' ? raw : String(raw)) as string | { type?: string; source?: string; target?: string }
         const src = typeof v === 'string' ? v.split(':')[0] : v.source
         const target = typeof v === 'string' ? v.split(':')[1] : v.target
         const isNamed = src && !/^[./~$]/.test(src) && (typeof v === 'string' ? v.includes(':') : v.type === 'volume')
@@ -292,15 +297,19 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
         } else if (src && target) notes.push(`Mounts ${src} from your machine at ${target}.`)
       }
       for (const key of ['secrets', 'configs'] as const)
-        for (const s of (svc[key] as (string | { source?: string })[] | undefined) ?? []) {
-          const sname = typeof s === 'string' ? s : s.source
+        for (const s of asArray(svc[key])) {
+          const sname = typeof s === 'object' ? (s as { source?: string }).source : String(s)
           if (sname) addDep(n, { target: `${P}${key.slice(0, -1)}.${sname}`, via: key, explicit: false })
         }
 
       // published ports → host
-      const ports = ((svc.ports as (string | number | { published?: string | number; target?: number })[] | undefined) ?? [])
-        .map((p) => {
-          if (typeof p === 'object') return p.published ? `${p.published}→${p.target}` : `${p.target}`
+      const ports = asArray(svc.ports)
+        .map((raw) => {
+          const p = raw as string | number | { published?: string | number; target?: number }
+          if (typeof p === 'object') {
+            if (p.target === undefined || p.target === null) return ''
+            return p.published !== undefined && p.published !== null && p.published !== '' ? `${p.published}→${p.target}` : `random→${p.target}`
+          }
           const parts = String(p).replace(/\/(tcp|udp)$/, '').split(':')
           return parts.length === 1 ? `random→${parts[0]}` : `${parts[parts.length - 2]}→${parts[parts.length - 1]}`
         })
