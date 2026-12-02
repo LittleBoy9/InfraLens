@@ -21,7 +21,8 @@ interface Options {
   extraFiles?: SourceFile[]
 }
 
-const SERVICE_KINDS: [RegExp, Category, string, string][] = [
+/** image / name patterns → category, icon, plain-English role (shared with the Kubernetes adapter) */
+export const SERVICE_KINDS: [RegExp, Category, string, string][] = [
   [/(postgres|postgis|timescale|mysql|mariadb|mongo|cockroach|cassandra|scylla|couchdb|neo4j|influxdb|clickhouse|mssql|sqlserver|oracle)/, 'database', 'Database', 'Database'],
   [/(redis|valkey|memcached|keydb|dragonfly)/, 'database', 'Database', 'Cache'],
   [/(elasticsearch|opensearch|meilisearch|typesense|solr)/, 'database', 'Search', 'Search engine'],

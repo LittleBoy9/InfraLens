@@ -6,6 +6,7 @@ import { awsSample } from '../../samples/aws'
 import { azureSample } from '../../samples/azure'
 import { gcpSample } from '../../samples/gcp'
 import { dockerSample } from '../../samples/docker'
+import { kubernetesSample } from '../../samples/kubernetes'
 
 const deps = (p: ReturnType<typeof buildProject>, id: string) => p.nodes.get(id)?.deps.map((d) => d.target) ?? []
 
@@ -83,6 +84,57 @@ describe('Docker Compose + Dockerfile', () => {
     expect(p.nodes.get('service.db')!.wave!).toBeLessThan(p.nodes.get('service.migrate')!.wave!)
     expect(p.nodes.get('service.migrate')!.wave!).toBeLessThan(p.nodes.get('service.api')!.wave!)
     expect(p.nodes.get('service.api')!.wave!).toBeLessThan(p.nodes.get('service.proxy')!.wave!)
+  })
+})
+
+describe('Kubernetes', () => {
+  const k = buildProject(kubernetesSample)
+  const id = (s: string) => `k8s.shop.${s}`
+
+  it('reads the sample without errors or dangling references', () => {
+    expect(k.formats).toEqual(['kubernetes'])
+    expect(k.primary).toBe('kubernetes')
+    expect(k.verbs.upCmd).toBe('kubectl apply -f .')
+    expect(k.errors).toEqual([])
+    expect(k.unresolved).toEqual([])
+    expect(k.nodes.size).toBe(15)
+    expect(k.langOf('k8s/api.yaml')).toBe('yaml')
+  })
+
+  it('links workloads, Services, Ingress, HPA and config', () => {
+    expect(deps(k, id('Service.api'))).toContain(id('Deployment.api'))
+    expect(deps(k, id('Service.postgres'))).toContain(id('StatefulSet.postgres'))
+    expect(deps(k, id('Ingress.shop'))).toEqual(expect.arrayContaining([id('Service.api'), id('Service.web'), id('Secret.shop-tls')]))
+    expect(deps(k, id('HorizontalPodAutoscaler.api'))).toContain(id('Deployment.api'))
+    expect(deps(k, id('Deployment.api'))).toEqual(expect.arrayContaining([id('Secret.postgres-credentials'), id('ConfigMap.app-config'), id('ServiceAccount.api'), 'k8s.Namespace.shop']))
+    expect(deps(k, id('NetworkPolicy.postgres-allow-api'))).toEqual(expect.arrayContaining([id('StatefulSet.postgres'), id('Deployment.api')]))
+    expect(deps(k, id('PersistentVolumeClaim.data-postgres'))).toContain(id('StatefulSet.postgres'))
+    expect(k.nodes.get(id('Deployment.api'))?.count).toBe('3')
+  })
+
+  it('applies in kubectl order: namespace, config, workloads, services, ingress', () => {
+    expect(k.waves.length).toBe(5)
+    const wave = (s: string) => k.nodes.get(s)?.wave
+    expect(wave('k8s.Namespace.shop')).toBe(0)
+    expect(wave(id('Secret.postgres-credentials'))).toBe(1)
+    expect(wave(id('ConfigMap.app-config'))).toBe(1)
+    expect(wave(id('Deployment.api'))).toBe(2)
+    expect(wave(id('Service.api'))).toBe(3)
+    expect(wave(id('HorizontalPodAutoscaler.api'))).toBe(3)
+    expect(wave(id('Ingress.shop'))).toBe(4)
+  })
+
+  it('nests everything in its namespace in the Easy view', () => {
+    const v = computeView(k, 'easy')
+    const byId = new Map(v.nodes.map((n) => [n.id, n]))
+    expect(byId.get('k8s.Namespace.shop')?.isContainer).toBe(true)
+    expect(byId.get(id('Deployment.web'))?.parent).toBe('k8s.Namespace.shop')
+  })
+
+  it('never exposes Secret values', () => {
+    const s = k.nodes.get(id('Secret.postgres-credentials'))!
+    expect(s.attributes.map((a) => a.expr).join(' ')).not.toContain('change-me')
+    expect(s.maskLines).toEqual([18, 19])
   })
 })
 
