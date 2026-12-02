@@ -5,18 +5,23 @@
  */
 import type { HclAttribute, HclBlock } from '../parser/hcl'
 import type { Category } from './catalog'
+import type { PlannedChange } from './change'
 import { detectFormat, isYamlName } from '../adapters/detect'
 import { terraformAdapter } from '../adapters/terraform'
 import { composeAdapter } from '../adapters/compose'
 import { dockerfileAdapter } from '../adapters/dockerfile'
 import { kubernetesAdapter } from '../adapters/kubernetes'
+import { tfplanAdapter } from '../adapters/tfplan'
 
 export interface SourceFile {
   path: string
   content: string
 }
 
-export type Format = 'terraform' | 'compose' | 'dockerfile' | 'kubernetes'
+export type Format = 'terraform' | 'compose' | 'dockerfile' | 'kubernetes' | 'tfplan'
+
+/** Terraform-shaped nodes (HCL or plan JSON): addresses as ids, "read" data sources */
+export const isTerraformFamily = (f: Format) => f === 'terraform' || f === 'tfplan'
 
 export type NodeKind = 'resource' | 'data' | 'module' | 'variable' | 'local' | 'output' | 'provider'
 
@@ -80,6 +85,10 @@ export interface InfraNode {
   requiredHint?: string
   /** extra explanatory notes shown in the details panel */
   notes?: string[]
+  /** planned change (Terraform plan JSON only) */
+  change?: PlannedChange
+  /** build-order dependencies when they differ from `deps` (a planned delete waits for its former users) */
+  applyAfter?: string[]
   /** source lines (1-based, in `file`) whose values must never be shown, e.g. Kubernetes Secret data */
   maskLines?: number[]
 }
@@ -92,13 +101,15 @@ export interface AdapterResult {
   providers?: string[]
   rootDir?: string
   rootCandidates?: string[]
+  /** wording override for this format (e.g. plan vs state JSON) */
+  verbs?: Verbs
 }
 
 export interface Verbs {
   /** CLI command shown in the simulation, e.g. "tofu apply" */
   upCmd: string
   downCmd: string
-  /** button labels */
+  /** button labels (empty downLabel = no reverse run, e.g. a saved plan) */
   upLabel: string
   downLabel: string
   /** "Creating" / "Starting" / "Building" */
@@ -111,6 +122,7 @@ export interface Verbs {
 export const VERBS: Record<Format, Verbs> = {
   terraform: { upCmd: 'tofu apply', downCmd: 'tofu destroy', upLabel: 'Simulate apply', downLabel: 'Destroy', doing: 'Creating', undoing: 'Destroying', noun: 'resources' },
   compose: { upCmd: 'docker compose up', downCmd: 'docker compose down', upLabel: 'Simulate up', downLabel: 'Down', doing: 'Starting', undoing: 'Removing', noun: 'containers, networks & volumes' },
+  tfplan: { upCmd: 'tofu apply plan.out', downCmd: '', upLabel: 'Simulate apply', downLabel: '', doing: 'Applying', undoing: 'Undoing', noun: 'planned changes' },
   dockerfile: { upCmd: 'docker build', downCmd: 'docker image rm', upLabel: 'Simulate build', downLabel: 'Remove', doing: 'Building', undoing: 'Removing', noun: 'build stages' },
   kubernetes: { upCmd: 'kubectl apply -f .', downCmd: 'kubectl delete -f .', upLabel: 'Simulate apply', downLabel: 'Delete', doing: 'Applying', undoing: 'Deleting', noun: 'objects' },
 }
@@ -120,6 +132,7 @@ export const FORMAT_LABEL: Record<Format, string> = {
   compose: 'Docker Compose',
   dockerfile: 'Dockerfile',
   kubernetes: 'Kubernetes',
+  tfplan: 'Terraform / OpenTofu plan JSON',
 }
 
 export interface Project {
@@ -151,14 +164,14 @@ export const stripBom = (s: string) => (s.charCodeAt(0) === 0xfeff ? s.slice(1) 
 
 export function buildProject(input: SourceFile[], chosenRoot?: string): Project {
   const files = input.map((f) => (f.content.charCodeAt(0) === 0xfeff ? { path: f.path, content: stripBom(f.content) } : f))
-  const byFormat: Record<Format, SourceFile[]> = { terraform: [], compose: [], dockerfile: [], kubernetes: [] }
+  const byFormat: Record<Format, SourceFile[]> = { terraform: [], compose: [], dockerfile: [], kubernetes: [], tfplan: [] }
   const extras: SourceFile[] = [] // .tfvars, .env …
   const langs = new Map<string, ReturnType<Project['langOf']>>()
   for (const f of files) {
     const fmt = detectFormat(f)
     if (fmt) {
       byFormat[fmt].push(f)
-      langs.set(f.path, fmt === 'terraform' ? 'hcl' : fmt === 'dockerfile' ? 'dockerfile' : 'yaml')
+      langs.set(f.path, fmt === 'terraform' ? 'hcl' : fmt === 'dockerfile' ? 'dockerfile' : fmt === 'tfplan' ? 'text' : 'yaml')
     } else {
       extras.push(f)
       langs.set(f.path, /\.tfvars$/.test(f.path) ? 'hcl' : isYamlName(f.path) ? 'yaml' : 'text')
@@ -172,6 +185,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
   let rootDir = ''
   let rootCandidates: string[] = []
   const formats: Format[] = []
+  const verbsFor: Partial<Record<Format, Verbs>> = {}
 
   const merge = (fmt: Format, run: () => AdapterResult, inputs: SourceFile[]) => {
     let r: AdapterResult
@@ -184,6 +198,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
     }
     if (!r.nodes.length && !r.errors.length) return
     if (!formats.includes(fmt)) formats.push(fmt)
+    if (r.verbs) verbsFor[fmt] = r.verbs
     for (const n of r.nodes) nodes.set(n.id, n)
     errors.push(...r.errors)
     unresolved.push(...r.unresolved)
@@ -208,6 +223,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
       byFormat.terraform,
     )
   }
+  if (byFormat.tfplan.length) merge('tfplan', () => tfplanAdapter(byFormat.tfplan), byFormat.tfplan)
   if (byFormat.dockerfile.length) runEach('dockerfile', byFormat.dockerfile, dockerfileAdapter)
   if (byFormat.compose.length) {
     merge(
@@ -228,7 +244,10 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
   if (byFormat.kubernetes.length) merge('kubernetes', () => kubernetesAdapter(byFormat.kubernetes), byFormat.kubernetes)
 
   // drop deps to nodes that do not exist (e.g. a Dockerfile that wasn't uploaded)
-  for (const n of nodes.values()) n.deps = n.deps.filter((d) => nodes.has(d.target))
+  for (const n of nodes.values()) {
+    n.deps = n.deps.filter((d) => nodes.has(d.target))
+    if (n.applyAfter) n.applyAfter = n.applyAfter.filter((t) => nodes.has(t))
+  }
 
   // ---------- build order: collapse deps through non-creatable nodes
   const applyDeps = new Map<string, Set<string>>()
@@ -240,10 +259,10 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
     const out = new Set<string>()
     const n = nodes.get(id)
     if (!n) return out
-    for (const d of n.deps) {
-      if (seen.has(d.target)) continue
-      seen.add(d.target)
-      const t = nodes.get(d.target)
+    for (const target of n.applyAfter ?? n.deps.map((d) => d.target)) {
+      if (seen.has(target)) continue
+      seen.add(target)
+      const t = nodes.get(target)
       if (!t) continue
       if (isCreatable(t)) out.add(t.id)
       else {
@@ -297,7 +316,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
     files,
     formats,
     primary,
-    verbs: VERBS[primary],
+    verbs: verbsFor[primary] ?? VERBS[primary],
     rootDir,
     rootCandidates,
     waves: waves.filter(Boolean),
@@ -311,13 +330,13 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
 
 /** human readable address for chips and lists */
 export function displayAddr(id: string): string {
-  return id.replace(/^(module\.[\w-]+\.)+/, (m) => m.replace(/module\./g, '').replace(/\.$/, ' › ')).replace('#', ' › ')
+  return id.replace(/^(module\.[\w-]+(?:\[(?:"(?:[^"\\]|\\.)*"|\d+)\])?\.)+/, (m) => m.replace(/module\./g, '').replace(/\.$/, ' › ')).replace('#', ' › ')
 }
 
 /** readable label for any node: Terraform address, "api/Dockerfile › build", "service api" … */
 export function nodeLabel(project: Project, id: string): string {
   const n = project.nodes.get(id)
-  if (!n || n.format === 'terraform') return displayAddr(id)
+  if (!n || isTerraformFamily(n.format)) return displayAddr(id)
   if (n.format === 'dockerfile') return `${n.file} › ${n.kind === 'output' ? 'final image' : n.name}`
   if (n.format === 'kubernetes') {
     // k8s.<namespace>.<Kind>.<name> (namespaced) or k8s.<Kind>.<name> (cluster-scoped)

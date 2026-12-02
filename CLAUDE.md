@@ -3,11 +3,11 @@
 Browser-only tool that turns infrastructure code into an interactive, animated
 architecture diagram. Three modes:
 
-- **Viewer** — upload Terraform/OpenTofu, Docker Compose, Dockerfiles or
-  Kubernetes manifests (files, folder or .zip). See an Easy (architecture) or
-  Detailed (full graph) diagram, click anything for a plain-English explanation,
-  and replay `tofu apply` / `docker compose up` / `docker build` /
-  `kubectl apply` step by step.
+- **Viewer** — upload Terraform/OpenTofu (HCL or a `show -json` plan/state),
+  Docker Compose, Dockerfiles or Kubernetes manifests (files, folder or .zip).
+  See an Easy (architecture) or Detailed (full graph) diagram, click anything
+  for a plain-English explanation, and replay `tofu apply` / `docker compose up`
+  / `docker build` / `kubectl apply` step by step.
 - **Builder** — drag-and-drop a Docker Compose stack; it generates a validated
   `compose.yaml`, `.env`, NGINX config and starter Dockerfiles, and runs a
   *simulated* load/throughput test (queueing model) to find bottlenecks.

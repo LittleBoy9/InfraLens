@@ -1,5 +1,5 @@
 import { CONTAINER_RANK, GLUE_PATTERN } from './catalog'
-import type { Project, InfraNode } from './build'
+import { isTerraformFamily, type Project, type InfraNode } from './build'
 
 export type ViewMode = 'easy' | 'detailed'
 
@@ -29,7 +29,7 @@ export interface ViewGraph {
   hiddenCount: number
 }
 
-const isGlue = (n: InfraNode) => n.format === 'terraform' && n.kind === 'resource' && GLUE_PATTERN.test(n.type)
+const isGlue = (n: InfraNode) => isTerraformFamily(n.format) && n.kind === 'resource' && GLUE_PATTERN.test(n.type)
 const rankOf = (n: InfraNode) => n.containerRank ?? (Object.hasOwn(CONTAINER_RANK, n.type) ? CONTAINER_RANK[n.type] : undefined)
 
 function sizeFor(n: InfraNode, mode: ViewMode) {

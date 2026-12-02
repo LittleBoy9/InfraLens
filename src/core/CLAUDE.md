@@ -14,6 +14,9 @@ Every format becomes the same graph of `InfraNode`s:
     `config.x`, `env.VAR`, `host` (prefixed `dir/` when several compose dirs).
   - Dockerfile: `<path>#stage.<name>`, `<path>#image.<ref>` (base image),
     `<path>#arg.<NAME>`, `<path>#image` (final image).
+  - Plan JSON (`tfplan`): real instance addresses — `aws_instance.web[0]`,
+    `module.net["a"].aws_subnet.x`, module boxes `module.net["a"]`, root `var.x`, `output.x`.
+    `isTerraformFamily(format)` covers both Terraform formats (labels, "read" badge, glue).
   - Kubernetes: `k8s.<namespace>.<Kind>.<name>` (namespace defaults to
     `default`), cluster-scoped kinds `k8s.<Kind>.<name>` (`k8s.Namespace.shop`).
   - Use `nodeLabel(project, id)` / `displayAddr(id)` for anything shown to users.
@@ -28,6 +31,9 @@ Every format becomes the same graph of `InfraNode`s:
   `containerRank` (nest others inside it), `requiredHint`, `notes[]`, `secret`,
   `maskLines` (source lines whose values the details panel replaces with ••••,
   via `model/mask.ts`).
+- `change?: PlannedChange` (`model/change.ts`: action, before → after attrs already
+  masked, reasons) — plan JSON only. `applyAfter?: string[]` replaces `deps` for the
+  build order only (a planned delete waits for its former users).
 - `format` drives wording via `VERBS[format]` (button labels, `tofu apply` vs
   `docker compose up`, "Creating" vs "Starting").
 
@@ -44,7 +50,9 @@ Every format becomes the same graph of `InfraNode`s:
    expanded module (`depends_on = [module.x]`) expands to every creatable node
    inside it — then
    `wave = longest path` (cycle-safe). `waves[i]` = things done in parallel at step i.
-4. `primary` format = most creatable nodes → `project.verbs`.
+   Uses `n.applyAfter ?? n.deps` per node.
+4. `primary` format = most creatable nodes → `project.verbs` (an adapter may return
+   `verbs` to override its format's wording; empty `downLabel` hides the reverse run).
 
 ## Adapters
 
@@ -108,6 +116,21 @@ All return `AdapterResult { nodes, errors, unresolved, providers?, rootDir?, roo
   `last-applied-configuration` annotation are redacted in attributes and listed
   in `maskLines`. Kind descriptions/icons: `k8sKindInfo` in `catalog.ts`;
   database-ish images reuse Compose's `SERVICE_KINDS`.
+- `tfplan.ts` — `tofu show -json` of a plan (`planned_values` / `resource_changes`) or a
+  state (`values.root_module`). `detectFormat` sniffs `.json` content (`looksLikePlanJson`;
+  `.tf.json` is not this and stays unsupported); `WANTED_FILE` reads `.json` except known
+  config names (`package.json`, `tsconfig*.json` …) and JSON up to 25 MB; non-plan JSON is
+  silently ignored, malformed plan JSON becomes an error. Instances come from planned
+  values + prior state + every resource change (deletes only exist there). Deps:
+  `configuration` expression `references` resolved onto instances in the same module
+  instance (module inputs followed through the call's expressions, `module.x.out`
+  through the output's expression; `x.y` dropped when `x.y[0]` / `x.y.attr` is listed),
+  `depends_on`, plus `prior_state` `depends_on` (covers refs through locals, which plan
+  JSON doesn't export). Masking happens here (`showValue`): sensitive wins over unknown,
+  and plan nodes never show a source snippet (the file holds raw secrets, often on one
+  line). Plan order: only changed instances are creatable; deletes/forgets use
+  `applyAfter` = their users, everything else ignores deps on removed objects. A
+  replacement is one step; create_before_destroy timing isn't modelled.
 
 ### Recipe: add a format
 
