@@ -49,13 +49,15 @@ No Tailwind, no CSS-in-JS: plain CSS files with design tokens.
 
 ```
 src/
-  main.tsx, App.tsx        screen switch: landing | viewer (Workspace) | builder
+  main.tsx, App.tsx        screen switch: landing | viewer (Workspace) | builder (viewer + builder are React.lazy)
+  screens.ts               the lazy import()s for viewer/builder + preloadScreen()
   core/                    pure TS, NO React — parser, adapters, graph model, layout (see src/core/CLAUDE.md)
   features/
     landing/               Landing.tsx, HeroDemo.tsx (animated code→diagram demo), landing.css
     viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, diagram/ (React Flow canvas)
     builder/               Builder, templates, design/generate, validate, loadModel, charts (see its CLAUDE.md)
-  components/              shared UI only: Logo, Icon (lucide map), CodeView (HCL/YAML/Dockerfile highlight), EdgeMarkers
+  components/              shared UI only: Logo, Icon (lucide map), CodeView (HCL/YAML/Dockerfile highlight), EdgeMarkers,
+                           ScreenLoader (lazy-screen progress bar, fallback, chunk-load error boundary)
   lib/files.ts             reading uploads (FileList, drag-drop folders, .zip), skip rules
   samples/                 example projects used by the landing page AND the tests
   styles/base.css          design tokens (dark + light), fonts, buttons/inputs, React Flow theming
@@ -139,6 +141,15 @@ and each edge placed in its lowest common ancestor container (done in
   memoised `Canvas`, are committed on drag stop, and generation/validation are
   keyed on content (not positions). Breaking this made dragging visibly jerky.
 - Landing `HeroDemo` pauses its RAF loop when off-screen.
+- Code splitting: the landing chunk must not pull in React Flow, ELK, html-to-image or
+  JSZip. `Workspace` and `Builder` are `React.lazy` (via `src/screens.ts`); never import
+  them (or `core/model/layout.ts`, `@xyflow/react`) statically from `App.tsx`, `Landing`
+  or anything they import. JSZip is `await import('jszip')` in `lib/files.ts` and
+  `builder/download.ts`. Screen switches in `App.tsx` run in `startTransition`, so the
+  old screen stays up with a top progress bar while a chunk loads. Elements with
+  `data-preload="viewer|builder"` on the landing page warm the chunk on hover/focus/drag.
+  ELK has its own `elk` chunk (`vite.config.ts`); don't add a manual group for a
+  React-dependent package such as `@xyflow` — it absorbs React into the landing imports.
 
 ## Testing notes
 
@@ -158,6 +169,6 @@ and each edge placed in its lowest common ancestor container (done in
   Actions — not yet (adapters planned; landing page lists them as "coming soon").
 - Load testing is a model, not a measurement. Planned: a local helper that runs
   the generated stack with Docker + k6 and feeds real numbers into the same charts.
-- Production bundle is > 500 kB (ELK is large) — candidates: lazy-load the
-  viewer/builder (`React.lazy`) so the landing page ships less.
+- ELK alone is ~1.4 MB minified (only loaded with the viewer); a Web Worker build of
+  ELK would keep layout off the main thread too.
 - Builder only targets Docker Compose; Terraform-for-AWS builder is a possible next step.
