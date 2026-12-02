@@ -3,6 +3,7 @@ import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { Check, Loader2, X } from 'lucide-react'
 import { Icon } from '../../../components/Icon'
 import { isTerraformFamily, type InfraNode } from '../../../core/model/build'
+import type { DiffStatus } from '../../../core/model/diff'
 import { isRemoval } from '../../../core/model/change'
 import { ChangeBadge } from '../ChangeBadge'
 import { useDiagram, type SimStatus } from './context'
@@ -40,9 +41,18 @@ function StatusMark({ s, kind }: { s?: SimStatus; kind: 'apply' | 'destroy' }) {
   return <span className={`nstatus done ${kind}`}>{kind === 'apply' ? <Check size={12} strokeWidth={3} /> : <X size={12} strokeWidth={3} />}</span>
 }
 
+const DIFF_TEXT: Record<Exclude<DiffStatus, 'unchanged'>, string> = { added: '+ added', removed: '− removed', changed: '~ changed' }
+
+/** compare mode badge: always text, never colour alone */
+function DiffMark({ s }: { s?: DiffStatus }) {
+  if (!s || s === 'unchanged') return null
+  return <span className={`ndiff ${s}`}>{DIFF_TEXT[s]}</span>
+}
+
 function useNodeState(id: string) {
-  const { selected, focus, sim, searchHits, issues } = useDiagram()
+  const { selected, focus, sim, searchHits, diff, issues } = useDiagram()
   const s = sim?.status.get(id)
+  const d = diff ? (diff.nodes.get(id) ?? 'unchanged') : undefined
   const cls = [
     selected === id ? 'is-selected' : '',
     focus && !focus.has(id) ? 'is-dim' : '',
@@ -50,8 +60,9 @@ function useNodeState(id: string) {
     searchHits && !searchHits.has(id) ? 'is-dim' : '',
     searchHits?.has(id) ? 'is-hit' : '',
     sim ? `sim-${sim.kind} sim-${s ?? 'none'}` : '',
+    d ? `diff-${d}` : '',
   ]
-  return { cls: cls.filter(Boolean).join(' '), status: s, simKind: sim?.kind ?? 'apply', issues: issues.get(id) }
+  return { cls: cls.filter(Boolean).join(' '), status: s, simKind: sim?.kind ?? 'apply', diff: d, issues: issues.get(id) }
 }
 
 function Handles() {
@@ -68,7 +79,7 @@ function Handles() {
 export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<TfFlowNode>) {
   const n = data.tf
   const { mode } = useDiagram()
-  const { cls, status, simKind, issues } = useNodeState(id)
+  const { cls, status, simKind, diff, issues } = useNodeState(id)
   const color = kindColor(n)
   // a planned delete is shown as removed during the apply simulation
   const markKind = isRemoval(n.change?.action) ? 'destroy' : simKind
@@ -88,6 +99,7 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
             {n.name}
           </div>
         </div>
+        <DiffMark s={diff} />
         {issues ? <IssueBadge issues={issues} /> : null}
       </div>
     )
@@ -114,6 +126,7 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
       </div>
       {issues ? <IssueBadge issues={issues} /> : null}
       <StatusMark s={status} kind={markKind} />
+      <DiffMark s={diff} />
     </div>
   )
 })
@@ -125,7 +138,7 @@ function shortSrc(s?: string) {
 
 export const ContainerNode = memo(function ContainerNode({ id, data }: NodeProps<TfFlowNode>) {
   const n = data.tf
-  const { cls, status, simKind, issues } = useNodeState(id)
+  const { cls, status, simKind, diff, issues } = useNodeState(id)
   const color = kindColor(n)
   const isModule = n.kind === 'module'
   return (
@@ -140,6 +153,7 @@ export const ContainerNode = memo(function ContainerNode({ id, data }: NodeProps
         {countBadge(n)}
         {issues ? <IssueBadge issues={issues} /> : null}
         <StatusMark s={status} kind={simKind} />
+        <DiffMark s={diff} />
       </div>
     </div>
   )

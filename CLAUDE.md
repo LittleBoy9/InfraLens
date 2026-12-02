@@ -57,7 +57,8 @@ src/
   core/                    pure TS, NO React — parser, adapters, graph model, layout, export, checks/ (security hints) (see src/core/CLAUDE.md)
   features/
     landing/               Landing.tsx, HeroDemo.tsx (animated code→diagram demo), landing.css
-    viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, ExportMenu + exportDiagram.ts, diagram/ (React Flow canvas)
+    viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, ExportMenu + exportDiagram.ts, diagram/ (React Flow canvas),
+                           diff/ (compare mode: useCompare, CompareDialog, DiffBar, DiffSidebar, DiffDetails)
     builder/               Builder, templates, design/generate, validate, loadModel, charts (see its CLAUDE.md)
   components/              shared UI only: Logo, Icon (lucide map), CodeView (HCL/YAML/Dockerfile highlight), EdgeMarkers,
                            ScreenLoader (lazy-screen progress bar, fallback, chunk-load error boundary)
@@ -98,6 +99,14 @@ Dependency direction is one-way: `core` ← `components`/`lib` ← `features` �
 
 Edge direction everywhere: **source = dependency, target = dependent** (A → B
 means B uses A, so A is created first and destroyed last).
+
+**Compare mode** (viewer "Compare…"): the other version goes through the same
+`buildProject`; `diffProjects(before, after)` (`core/model/diff.ts`) matches nodes
+by id and `computeDiffView` draws the merged graph (removed nodes kept, edges
+classified by comparing each version's view). `features/viewer/diff/useCompare`
+holds the state; Workspace swaps in `DiffSidebar` / `DiffDetails` / `DiffBar` and
+passes `diff` statuses through `DiagramCtx`. Simulation, the code panel and
+security badges are off while comparing (they describe one version).
 
 **Share links** (`lib/share.ts`, UI in `components/ShareButton.tsx`): JSON →
 `CompressionStream('deflate-raw')` → base64url in the URL *fragment* (never sent

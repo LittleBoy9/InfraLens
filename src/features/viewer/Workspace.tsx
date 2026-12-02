@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
-import { ArrowDown, ArrowRight, Wand2, Eye, Flame, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
+import { ArrowDown, ArrowRight, Wand2, Eye, Flame, GitCompare, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
 import { buildProject, type SourceFile } from '../../core/model/build'
 import { computeView, type ViewMode } from '../../core/model/view'
 import { issuesByNode, runChecks } from '../../core/checks'
@@ -12,6 +12,11 @@ import { DetailsPanel } from './DetailsPanel'
 import { SimBar, type SimControl } from './SimBar'
 import { SourcePanel } from './SourcePanel'
 import { Logo } from '../../components/Logo'
+import { useCompare, type CompareInput } from './diff/useCompare'
+import { CompareDialog } from './diff/CompareDialog'
+import { DiffBar } from './diff/DiffBar'
+import { DiffSidebar } from './diff/DiffSidebar'
+import { DiffDetails } from './diff/DiffDetails'
 import { ShareButton } from '../../components/ShareButton'
 import { encodeProject, isSecretProne, linkFor } from '../../lib/share'
 import { ExportMenu } from './ExportMenu'
@@ -61,7 +66,11 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
     setHideLow(!hideLow)
   }
 
-  const view = useMemo(() => computeView(project, mode), [project, mode])
+  // compare mode: the diagram shows both versions merged, sidebar/details show the changes
+  const cmp = useCompare(project, name, mode)
+  const [compareOpen, setCompareOpen] = useState(false)
+  const shown = cmp.diff?.merged ?? project
+  const view = useMemo(() => cmp.view ?? computeView(project, mode), [cmp.view, project, mode])
   const visibleIds = useMemo(() => new Set(view.nodes.map((n) => n.id)), [view])
 
   // ---------- simulation
@@ -162,10 +171,10 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
     if (codeHover && visibleIds.has(codeHover)) return new Set([codeHover])
     if (!sidebarHover || !visibleIds.has(sidebarHover)) return null
     const q = query.trim().toLowerCase()
-    const n = project.nodes.get(sidebarHover)
+    const n = shown.nodes.get(sidebarHover)
     if (q && (!n || (!n.id.toLowerCase().includes(q) && !n.friendly.toLowerCase().includes(q)))) return null
     return new Set([sidebarHover])
-  }, [codeHover, sidebarHover, visibleIds, query, project])
+  }, [codeHover, sidebarHover, visibleIds, query, shown])
 
   // ---------- share link (files travel in the URL fragment, never to a server)
   const secretFiles = useMemo(() => files.filter((f) => isSecretProne(f.path)).map((f) => f.path), [files])
@@ -181,10 +190,26 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
     [view, mode, name],
   )
 
+  // findings describe the loaded version only, so they are not drawn on the merged compare graph
+  const comparing = !!cmp.diff
   const ctx = useMemo(
-    () => ({ project, mode, selected, sim, searchHits, showAllLabels, issues }),
-    [project, mode, selected, sim, searchHits, showAllLabels, issues],
+    () => ({ project: shown, mode, selected, sim, searchHits, showAllLabels, diff: cmp.diagram, issues: comparing ? NO_ISSUES : issues }),
+    [shown, mode, selected, sim, searchHits, showAllLabels, cmp.diagram, comparing, issues],
   )
+
+  const startCompare = (input: CompareInput) => {
+    setCompareOpen(false)
+    setSimCtl(null)
+    setSelected(null)
+    setQuery('')
+    closeCode()
+    cmp.start(input)
+  }
+  const exitCompare = () => {
+    setSelected(null)
+    cmp.exit()
+  }
+  const simBlocked = comparing ? 'Simulation is off while comparing versions. Exit compare first.' : undefined
 
   // keyboard shortcuts: never steal keys from form fields, browser shortcuts (⌘F, ⌘D…)
   // or a focused control (Space must still press the focused button)
@@ -267,13 +292,21 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
         </div>
 
         <div className="topbar-right">
-          <button className="btn primary" onClick={() => startSim('apply')} title={`Animate ${project.verbs.upCmd} step by step`}>
-            <Hammer size={14} /> {project.verbs.upLabel}
+          <button className={`btn ${comparing ? 'on-toggle' : ''}`} onClick={() => setCompareOpen(true)} title="Compare with another version (before / after)">
+            <GitCompare size={14} /> Compare…
           </button>
-          {project.verbs.downLabel ? (
-            <button className="btn" onClick={() => startSim('destroy')} title={`Animate ${project.verbs.downCmd} step by step`}>
-              <Flame size={14} /> {project.verbs.downLabel}
+          {/* a disabled button shows no tooltip in some browsers, so the wrapper carries it */}
+          <span className="btn-tip" title={simBlocked}>
+            <button className="btn primary" disabled={comparing} onClick={() => startSim('apply')} title={simBlocked ? undefined : `Animate ${project.verbs.upCmd} step by step`}>
+              <Hammer size={14} /> {project.verbs.upLabel}
             </button>
+          </span>
+          {project.verbs.downLabel ? (
+            <span className="btn-tip" title={simBlocked}>
+              <button className="btn" disabled={comparing} onClick={() => startSim('destroy')} title={simBlocked ? undefined : `Animate ${project.verbs.downCmd} step by step`}>
+                <Flame size={14} /> {project.verbs.downLabel}
+              </button>
+            </span>
           ) : null}
           <ShareButton makeLink={makeShareLink} secretFiles={secretFiles} what="code" />
           <ExportMenu onExport={onExport} />
@@ -287,43 +320,51 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
       </header>
 
       <div className="ws-body">
-        <Sidebar
-          project={project}
-          query={query}
-          onQuery={setQuery}
-          onSubmitSearch={() => {
-            if (searchHits?.size) {
-              const first = view.nodes.find((n) => searchHits.has(n.id) && !n.isContainer) ?? view.nodes.find((n) => searchHits.has(n.id))
-              if (first) pick(first.id)
-            }
-          }}
-          selected={selected}
-          onPick={pick}
-          onHover={setSidebarHover}
-          visibleIds={visibleIds}
-          openFile={codeFile}
-          onOpenFile={setCodeFile}
-        />
+        {cmp.diff ? (
+          <DiffSidebar diff={cmp.diff} selected={selected} onPick={pick} onHover={setSidebarHover} visibleIds={visibleIds} />
+        ) : (
+          <Sidebar
+            project={project}
+            query={query}
+            onQuery={setQuery}
+            onSubmitSearch={() => {
+              if (searchHits?.size) {
+                const first = view.nodes.find((n) => searchHits.has(n.id) && !n.isContainer) ?? view.nodes.find((n) => searchHits.has(n.id))
+                if (first) pick(first.id)
+              }
+            }}
+            selected={selected}
+            onPick={pick}
+            onHover={setSidebarHover}
+            visibleIds={visibleIds}
+            openFile={codeFile}
+            onOpenFile={setCodeFile}
+          />
+        )}
         <main className="canvas">
           {view.nodes.length === 0 ? (
             <div className="canvas-empty">
-              <p>No resources found in the uploaded files.</p>
+              <p>{comparing ? 'No differences to show.' : 'No resources found in the uploaded files.'}</p>
               {project.errors.length ? <p className="muted">{project.errors.length} parse errors. See the overview panel.</p> : null}
             </div>
           ) : (
             <Diagram ref={diagram} view={view} ctx={ctx} direction={direction} theme={theme} onSelect={select} externalFocus={externalFocus} />
           )}
-          <div className="canvas-hint">
-            {mode === 'easy' ? (
-              <>
-                <b>Easy view</b>: {view.nodes.length} blocks. Variables, lookups &amp; glue resources are hidden ({view.hiddenCount}).
-              </>
-            ) : (
-              <>
-                <b>Detailed view</b>: all {view.nodes.length} blocks and {view.edges.length} references.
-              </>
+          {cmp.diff && cmp.names ? (
+            <DiffBar diff={cmp.diff} names={cmp.names} onlyChanges={cmp.onlyChanges} onOnlyChanges={cmp.setOnlyChanges} onSwap={cmp.swap} onExit={exitCompare} />
+          ) : (
+            <div className="canvas-hint">
+              {mode === 'easy' ? (
+                <>
+                  <b>Easy view</b>: {view.nodes.length} blocks. Variables, lookups &amp; glue resources are hidden ({view.hiddenCount}).
+                </>
+              ) : (
+                <>
+                  <b>Detailed view</b>: all {view.nodes.length} blocks and {view.edges.length} references.
+                </>
             )}
           </div>
+          )}
           {simCtl ? (
             <SimBar
               project={project}
@@ -335,7 +376,7 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
             />
           ) : null}
         </main>
-        {codeFile ? (
+        {codeFile && !comparing ? (
           <SourcePanel
             project={project}
             file={codeFile}
@@ -347,23 +388,38 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
             onClose={closeCode}
           />
         ) : null}
-        <DetailsPanel
-          project={project}
-          selected={selected}
-          onPick={pick}
-          onClose={() => setSelected(null)}
-          visibleIds={visibleIds}
-          onShowDetailed={() => setMode('detailed')}
-          onStartSim={() => startSim('apply')}
-          onOpenFile={setCodeFile}
-          findings={findings}
-          hideLow={hideLow}
-          onToggleLow={toggleLow}
-        />
+        {cmp.diff && cmp.names ? (
+          <DiffDetails
+            diff={cmp.diff}
+            names={cmp.names}
+            selected={selected}
+            onPick={pick}
+            onClose={() => setSelected(null)}
+            visibleIds={visibleIds}
+            onShowDetailed={() => setMode('detailed')}
+          />
+        ) : (
+          <DetailsPanel
+            project={project}
+            selected={selected}
+            onPick={pick}
+            onClose={() => setSelected(null)}
+            visibleIds={visibleIds}
+            onShowDetailed={() => setMode('detailed')}
+            onStartSim={() => startSim('apply')}
+            onOpenFile={setCodeFile}
+            findings={findings}
+            hideLow={hideLow}
+            onToggleLow={toggleLow}
+          />
+        )}
       </div>
+      {compareOpen ? <CompareDialog currentName={name} onCancel={() => setCompareOpen(false)} onCompare={startCompare} /> : null}
     </div>
   )
 }
+
+const NO_ISSUES: ReturnType<typeof issuesByNode> = new Map()
 
 // per-viewer convenience only: storage may be unavailable (private mode, blocked site data)
 const HIDE_LOW_KEY = 'infralens-hide-low'
