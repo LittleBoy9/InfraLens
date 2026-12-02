@@ -49,6 +49,7 @@ npm run build      # static site in dist/ (host anywhere, no server needed)
 | **Simulate** | Animates the real dependency order (`tofu apply`, `docker compose up`, `docker build` and their reverse). Each step handles everything whose dependencies are ready, in parallel. Play, pause, step, change speed, and turn camera-follow on or off. |
 | **Explain anything** | Click a block for a plain-English description, file & line, apply step, *depends on* / *used by* (with the attribute), blast radius, settings, and syntax-highlighted source. |
 | **Navigate** | Hover to trace neighbours. Selecting highlights the whole upstream and downstream chain. Search, inventory by category, minimap, and Auto / → / ↓ layout. |
+| **Compare versions** | **Compare…** adds another version of the project (files, folder or `.zip`, e.g. the branch of a pull request) and shows both in one diagram: `+ added`, `− removed` (ghosted where it used to be) and `~ changed` badges, unchanged blocks dimmed, new and removed connections, an *Only changes* filter, a change list, and a setting-by-setting *before → after* table for each changed block. Secret values stay masked. Things are matched by address, so a rename shows as removed + added. |
 | **Export** | Download the current diagram as PNG. Dark and light themes. |
 
 Keyboard: `E` easy view · `D` detailed view · `F` fit · `Space` play/pause simulation · `Esc` clear.
@@ -68,10 +69,11 @@ src/
 │       ├── build.ts      shared node type, merges adapters, computes build steps
 │       ├── catalog.ts    resource types → category, icon, plain-English description
 │       ├── view.ts       Easy (containment, collapsed glue) and Detailed graphs
+│       ├── diff.ts       compare two versions: node/setting/edge changes, merged graph
 │       └── layout.ts     ELK layered layout; Auto picks the direction that fits best
 ├── features/
 │   ├── landing/          start page (animated hero demo, upload, examples)
-│   ├── viewer/           diagram workspace: canvas, sidebar, details panel, simulation bar
+│   ├── viewer/           diagram workspace: canvas, sidebar, details panel, simulation bar, diff/ (compare mode)
 │   └── builder/          drag-and-drop Compose builder, generator, validator, load model
 ├── components/           shared UI (Logo, Icon, CodeView, EdgeMarkers)
 ├── lib/files.ts          reading uploads: files, folders, .zip

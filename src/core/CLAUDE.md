@@ -99,6 +99,18 @@ entries for common AWS/Azure/GCP/K8s types, regex `RULES` for the long tail
   container; `layoutBest('AUTO')` lays out both directions and keeps the one
   that fits the canvas at a larger zoom (DOWN must win by >10%).
 
+## Diff (`model/diff.ts`)
+
+`diffProjects(before, after)` → `added | removed | changed | unchanged` per node id
+(rename = removed + added). `changed` = flattened settings differ (attributes,
+nested blocks as `type[n].attr`, repeated names as `RUN #2`, a variable's resolved
+value as `(value)`; whitespace and line numbers ignored) or deps differ. Secret-
+looking names, `sensitive` variables and values the adapters already masked come
+out as `MASK` on both sides. `merged` = after's nodes + removed ones (deps
+unioned, never mutating either input). `computeDiffView(diff, mode, onlyChanges)`
+runs `computeView` on merged/before/after and marks view edges present in only
+one version.
+
 ## Tests
 
 `model/build.test.ts` pins sample node counts, waves and key deps;
