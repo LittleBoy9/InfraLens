@@ -9,6 +9,8 @@ import { Icon } from '../../components/Icon'
 import { CodeView } from '../../components/CodeView'
 import { maskSnippet } from '../../core/model/mask'
 import { kindColor } from './diagram/kindColor'
+import type { Finding } from '../../core/checks'
+import { IssuesOverview, NodeIssuesSection } from './Issues'
 
 interface Props {
   project: Project
@@ -18,6 +20,10 @@ interface Props {
   visibleIds: Set<string>
   onShowDetailed: () => void
   onStartSim: () => void
+  /** all findings of the static checks (unfiltered) */
+  findings: Finding[]
+  hideLow: boolean
+  onToggleLow: () => void
 }
 
 const KIND_LABEL: Record<InfraNode['kind'], string> = {
@@ -58,7 +64,9 @@ function NodeRef({ project, id, onPick, extra }: { project: Project; id: string;
 }
 
 
-function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetailed }: Props & { node: InfraNode }) {
+function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetailed, findings, hideLow }: Props & { node: InfraNode }) {
+  const nodeFindings = useMemo(() => findings.filter((f) => f.nodeId === node.id), [findings, node])
+  const issueLines = useMemo(() => new Set(nodeFindings.filter((f) => f.file === node.file && f.line && (!hideLow || f.severity !== 'low')).map((f) => f.line!)), [nodeFindings, node, hideLow])
   const usedBy = useUsedBy(project)
   const users = usedBy.get(node.id) ?? []
   const file = project.files.find((f) => f.path === node.file)
@@ -143,6 +151,7 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
       </section>
 
       {node.change ? <ChangeSection change={node.change} /> : null}
+      <NodeIssuesSection findings={nodeFindings} hideLow={hideLow} />
 
       {hidden ? (
         <div className="d-note">
@@ -268,7 +277,7 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
           <h4>
             <FileCode size={14} /> Source <span className="muted mono">{node.file}</span>
           </h4>
-          <CodeView code={snippet} startLine={node.line} lang={project.langOf(node.file)} />
+          <CodeView code={snippet} startLine={node.line} lang={project.langOf(node.file)} highlight={issueLines} />
         </section>
       ) : null}
     </div>
@@ -342,7 +351,7 @@ function trim(s: string, n: number) {
   return s.length > n ? s.slice(0, n) + '…' : s
 }
 
-function Overview({ project, onPick, onStartSim }: Props) {
+function Overview({ project, onPick, onStartSim, findings, hideLow, onToggleLow }: Props) {
   // counts per kind of thing ("Services", "Build stages", "Resources" …), biggest first
   const counts = useMemo(() => {
     const m = new Map<string, number>()
@@ -397,6 +406,8 @@ function Overview({ project, onPick, onStartSim }: Props) {
         ))}
         <Stat n={project.waves.length} label="Build steps" />
       </div>
+
+      <IssuesOverview project={project} findings={findings} hideLow={hideLow} onToggleLow={onToggleLow} onPick={onPick} />
 
       <section>
         <h4>Detected</h4>
