@@ -48,10 +48,11 @@ npm run build      # static site in dist/ (host anywhere, no server needed)
 | **Modules** | Local modules (`source = "./modules/x"`) are expanded into a dashed box with their internals. Module inputs and outputs are wired through. Registry/git modules are shown as a single block. |
 | **Simulate** | Animates the real dependency order (`tofu apply`, `docker compose up`, `docker build` and their reverse). Each step handles everything whose dependencies are ready, in parallel. Play, pause, step, change speed, and turn camera-follow on or off. |
 | **Explain anything** | Click a block for a plain-English description, file & line, apply step, *depends on* / *used by* (with the attribute), blast radius, settings, and syntax-highlighted source. |
+| **Code ↔ diagram** | **Open in file** (or click a file in the *Files* tab) shows the whole file in a code panel under the diagram, scrolled to the block with its lines highlighted. Every line that belongs to a block is linked: hover it to highlight the block on the canvas, click it to select the block and move the camera there. Gutter bars mark where each block starts and ends; ↑/↓ (or J/K) move between blocks, Enter selects, Esc closes. Large files stay fast (only visible lines are rendered). |
 | **Navigate** | Hover to trace neighbours. Selecting highlights the whole upstream and downstream chain. Search, inventory by category, minimap, and Auto / → / ↓ layout. |
 | **Export** | Download the current diagram as PNG. Dark and light themes. |
 
-Keyboard: `E` easy view · `D` detailed view · `F` fit · `Space` play/pause simulation · `Esc` clear.
+Keyboard: `E` easy view · `D` detailed view · `F` fit · `Space` play/pause simulation · `Esc` close the code panel, then clear.
 
 ## How it works
 

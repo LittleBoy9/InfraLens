@@ -24,6 +24,11 @@ Every format becomes the same graph of `InfraNode`s:
 - Presentation overrides (all optional): `kindLabel`, `pillLabel`, `easy`
   (force visible in Easy view), `creatable` (override whether it's a build step),
   `containerRank` (nest others inside it), `requiredHint`, `notes[]`, `secret`.
+- `line`/`endLine` (1-based, inclusive) must cover the node's whole definition:
+  the viewer's code panel links those lines to the node (`model/sourceMap.ts`).
+  Nodes that are only referenced, not defined (Compose `env.*`, default network,
+  `host`; Dockerfile base images) set `implicit: true` and point at their first
+  mention. Ranges for the samples are pinned in `model/sourceMap.test.ts`.
 - `format` drives wording via `VERBS[format]` (button labels, `tofu apply` vs
   `docker compose up`, "Creating" vs "Starting").
 
