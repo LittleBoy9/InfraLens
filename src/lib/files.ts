@@ -2,10 +2,10 @@ import JSZip from 'jszip'
 import type { SourceFile } from '../core/model/build'
 import { WANTED_FILE } from '../core/adapters/detect'
 
-const MAX_BYTES = 1_000_000 // skip huge files (generated YAML, lock files …)
+export const MAX_BYTES = 1_000_000 // skip huge files (generated YAML, lock files …)
 // tool caches, VCS folders, and macOS zip junk (__MACOSX/ folders, ._* AppleDouble files)
 export const SKIP = /(^|\/)(\.terraform|\.git|node_modules|\.terragrunt-cache|__MACOSX)(\/|$)|(^|\/)\._[^/]*$/
-const MAX_FILES = 2000
+export const MAX_FILES = 2000
 
 /** zip entry path with Windows separators normalised, so filters and skip rules see `a/b/c` */
 export const zipPath = (name: string) => name.replace(/\\/g, '/').replace(/^\/+/, '')
