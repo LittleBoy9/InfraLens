@@ -10,6 +10,7 @@ import { awsSample } from '../../samples/aws'
 import { azureSample } from '../../samples/azure'
 import { gcpSample } from '../../samples/gcp'
 import { dockerSample } from '../../samples/docker'
+import { kubernetesSample } from '../../samples/kubernetes'
 import { detectFormat } from '../../core/adapters/detect'
 import './landing.css'
 
@@ -27,6 +28,7 @@ const SAMPLES = [
   { id: 'aws', name: 'AWS three-tier', desc: 'VPC, public and private subnets, NAT, ALB, Auto Scaling, RDS, S3, IAM.', files: awsSample, tag: 'terraform', stats: '31 resources · 8 steps' },
   { id: 'azure', name: 'Azure AKS platform', desc: 'Resource group, VNet, AKS, ACR, PostgreSQL Flexible Server, Key Vault.', files: azureSample, tag: 'terraform', stats: '15 resources · 5 steps' },
   { id: 'gcp', name: 'GCP serverless', desc: 'Cloud Run, Pub/Sub, Cloud SQL, a local module and a registry module.', files: gcpSample, tag: 'opentofu', stats: '10 resources · 2 modules' },
+  { id: 'kubernetes', name: 'Kubernetes shop', desc: 'Namespace, web and API Deployments, autoscaler, Postgres StatefulSet, Secrets, Ingress with TLS.', files: kubernetesSample, tag: 'kubernetes', stats: '15 objects · 5 steps' },
 ]
 
 const FORMATS: { name: string; ext: string; soon?: boolean }[] = [
@@ -34,7 +36,7 @@ const FORMATS: { name: string; ext: string; soon?: boolean }[] = [
   { name: 'OpenTofu', ext: '.tofu' },
   { name: 'Docker Compose', ext: 'compose.yaml' },
   { name: 'Dockerfile', ext: 'Dockerfile' },
-  { name: 'Kubernetes', ext: '*.yaml', soon: true },
+  { name: 'Kubernetes', ext: 'manifests .yaml' },
   { name: 'CloudFormation', ext: 'template.yaml', soon: true },
   { name: 'GitHub Actions', ext: 'workflows/', soon: true },
 ]
@@ -92,7 +94,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
   const finish = (files: SourceFile[], name: string) => {
     setBusy(false)
     if (!files.some((f) => detectFormat(f))) {
-      setError('No supported files found. Upload Terraform/OpenTofu (.tf), Docker Compose (compose.yaml) or Dockerfiles, a folder, or a .zip of your repo.')
+      setError('No supported files found. Upload Terraform/OpenTofu (.tf), Docker Compose (compose.yaml), Dockerfiles or Kubernetes manifests, a folder, or a .zip of your repo.')
       return
     }
     onLoad(files, name)
@@ -160,7 +162,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
             <span className="lp-h1-dim">before you ship it.</span>
           </h1>
           <p className="lp-lead reveal">
-            InfraLens turns Terraform, OpenTofu, Docker Compose and Dockerfiles into an interactive architecture diagram, replays exactly how it deploys, and stress-tests it. All in your browser.
+            InfraLens turns Terraform, OpenTofu, Docker Compose, Dockerfiles and Kubernetes manifests into an interactive architecture diagram, replays exactly how it deploys, and stress-tests it. All in your browser.
           </p>
           <div className="lp-ctas reveal">
             <button className="btn primary lg" onClick={() => go('upload')}>
@@ -177,7 +179,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
             <span>
               <ShieldCheck size={13} /> No sign-up
             </span>
-            <span className="mono">tf · tofu · compose · Dockerfile</span>
+            <span className="mono">tf · tofu · compose · Dockerfile · k8s</span>
           </div>
           <div className="lp-demo reveal">
             <HeroDemo />
@@ -340,7 +342,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
               <Upload size={20} />
             </div>
             <div className="lp-drop-title">{busy ? 'Reading files…' : 'Drop files, a folder or a .zip here'}</div>
-            <div className="lp-drop-sub mono">.tf · .tofu · .tfvars · compose.yaml · Dockerfile · .env</div>
+            <div className="lp-drop-sub mono">.tf · .tofu · .tfvars · compose.yaml · Dockerfile · .env · k8s .yaml</div>
             <div className="lp-drop-actions" onClick={(e) => e.stopPropagation()}>
               <button className="btn" onClick={() => fileInput.current?.click()}>
                 <FileArchive size={15} /> Files or .zip
@@ -445,7 +447,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
         >
           <div className="modal" role="dialog" aria-modal="true" aria-labelledby="paste-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <b id="paste-title">Paste Terraform, Compose or Dockerfile code</b>
+              <b id="paste-title">Paste Terraform, Compose, Dockerfile or Kubernetes code</b>
               <span className="muted">The format is detected automatically.</span>
             </div>
             <textarea
@@ -476,5 +478,6 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
 function guessPasteName(code: string) {
   if (/^\s*(#.*\n\s*)*(ARG\s.*\n\s*)*FROM\s/i.test(code)) return 'Dockerfile'
   if (/^services\s*:/m.test(code)) return 'compose.yaml'
+  if (/^apiVersion\s*:/m.test(code) && /^kind\s*:/m.test(code)) return 'manifest.yaml'
   return 'main.tf'
 }

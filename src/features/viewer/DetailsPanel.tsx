@@ -5,6 +5,7 @@ import { literalValue } from '../../core/parser/hcl'
 import { CATEGORIES, providerLabel } from '../../core/model/catalog'
 import { Icon } from '../../components/Icon'
 import { CodeView } from '../../components/CodeView'
+import { maskSnippet } from '../../core/model/mask'
 import { kindColor } from './diagram/kindColor'
 
 interface Props {
@@ -61,7 +62,9 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
   const file = project.files.find((f) => f.path === node.file)
   const snippet = useMemo(() => {
     if (!file) return ''
-    return file.content.replace(/\r\n?/g, '\n').split('\n').slice(node.line - 1, node.endLine).join('\n')
+    const code = file.content.replace(/\r\n?/g, '\n').split('\n').slice(node.line - 1, node.endLine).join('\n')
+    // secret values (e.g. Kubernetes Secret data) are never shown, not even in the source
+    return maskSnippet(code, node.line, node.maskLines)
   }, [file, node])
 
   // everything downstream (would be affected by a change)
@@ -415,7 +418,7 @@ function Overview({ project, onPick, onStartSim }: Props) {
             Association/attachment (Easy view)
           </div>
           <div>
-            <span className="lg-box" /> Boxes = networks, subnets, resource groups or modules that contain other things
+            <span className="lg-box" /> Boxes = networks, subnets, resource groups, namespaces or modules that contain other things
           </div>
           <div>
             <span className="nbadge">×2</span> Created several times (<code>count</code> / <code>for_each</code>)
@@ -430,6 +433,7 @@ const ORDER_TEXT: Record<Project['primary'], string> = {
   terraform: 'OpenTofu/Terraform creates each resource as soon as everything it depends on exists. Items in the same step are created in parallel.',
   compose: 'docker compose up creates networks and volumes, builds images, then starts each container once the services in its depends_on are running (or healthy). Items in the same step start in parallel.',
   dockerfile: 'BuildKit builds a stage once the stages it uses are done, and builds independent stages in parallel.',
+  kubernetes: 'kubectl apply sends every object at once and the cluster reconciles them; the steps show a safe order: namespaces, then config, secrets and accounts, then workloads, then the Services, Ingresses and autoscalers that point at them.',
 }
 
 function plural(label: string, n: number) {

@@ -9,8 +9,11 @@ Supported today:
 | **Terraform / OpenTofu** | `.tf`, `.tofu`, `.tfvars` | Resources, modules, variables, outputs; `tofu apply` / `destroy` order |
 | **Docker Compose** | `compose.yaml`, `docker-compose*.yml` (+ overrides), `.env`, files pulled in with `include:` / `extends.file` | Services, networks, volumes, secrets, published ports, `depends_on` (incl. health conditions), `include:` (nested, conflicts flagged) and `extends:` (merged, with where each setting came from); `docker compose up` / `down` order |
 | **Dockerfile** | `Dockerfile`, `Containerfile`, `*.dockerfile` | Base images → build stages → final image, `COPY --from`, build args, skipped stages; `docker build` order |
+| **Kubernetes** | any `.yaml` manifest (multi-document, `kind: List`) | Namespaces (as boxes), Deployments / StatefulSets / DaemonSets / Jobs / CronJobs / Pods with images and replicas, Services (matched to pods by label selector), Ingress, ConfigMaps, Secrets (values never shown), volume claims, service accounts and RBAC, autoscalers, network policies, CRDs and custom resources; `kubectl apply` / `delete` order |
 
 Formats are detected automatically and linked together, e.g. a Compose service with `build: ./api` connects to the stages of `api/Dockerfile`.
+
+Kubernetes notes: Helm charts aren't rendered yet (templates with `{{ }}` are reported and skipped; run `helm template` and upload the output). `Chart.yaml`, `values.yaml`, kubeconfig and Kustomize files are ignored.
 
 Everything runs in the browser. Your files are never sent to a server.
 
@@ -66,6 +69,7 @@ src/
 │   │   ├── terraform.ts  references, local modules, tfvars
 │   │   ├── compose.ts    services, networks, volumes, ports, depends_on, ${VAR} + .env, build: links, include:
 │   │   ├── composeMerge.ts  extends: merge rules, path rebasing
+│   │   ├── kubernetes.ts manifests: namespaces, workloads, selectors, Ingress, config/secrets, HPA, RBAC, CRDs
 │   │   └── dockerfile.ts stages, base images, COPY --from / RUN --mount, ARGs
 │   └── model/
 │       ├── build.ts      shared node type, merges adapters, computes build steps
@@ -78,7 +82,7 @@ src/
 │   └── builder/          drag-and-drop Compose builder, generator, validator, load model
 ├── components/           shared UI (Logo, Icon, CodeView, EdgeMarkers, ScreenLoader)
 ├── lib/files.ts          reading uploads: files, folders, .zip
-├── samples/              example projects (AWS, Azure, GCP, Docker)
+├── samples/              example projects (AWS, Azure, GCP, Docker, Kubernetes)
 ├── styles/               design tokens + app-wide styles, self-hosted fonts
 └── screens.ts            lazy entry points for the viewer and builder (code-split)
 ```
@@ -89,6 +93,6 @@ An arrow **A → B** means *B uses a value from A*, so A is created first (and d
 
 - Expressions are not evaluated. `count = var.n` shows as `×N`, not as N separate copies.
 - `.tf.json` files are not parsed yet.
-- Helm/Kustomize/Kubernetes YAML are not supported yet. Remote Compose includes (git / OCI) are not fetched.
+- Helm templates and Kustomize are not supported yet (Kubernetes manifests are). Remote Compose includes (git / OCI) are not fetched.
 - Secret-looking values (passwords, tokens) are masked in the details panel, but they are still in the source view.
 - Remote modules (registry/git) aren't downloaded, so they appear as one block.

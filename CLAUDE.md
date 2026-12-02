@@ -3,10 +3,11 @@
 Browser-only tool that turns infrastructure code into an interactive, animated
 architecture diagram. Three modes:
 
-- **Viewer** — upload Terraform/OpenTofu, Docker Compose or Dockerfiles (files,
-  folder or .zip). See an Easy (architecture) or Detailed (full graph) diagram,
-  click anything for a plain-English explanation, and replay `tofu apply` /
-  `docker compose up` / `docker build` step by step.
+- **Viewer** — upload Terraform/OpenTofu, Docker Compose, Dockerfiles or
+  Kubernetes manifests (files, folder or .zip). See an Easy (architecture) or
+  Detailed (full graph) diagram, click anything for a plain-English explanation,
+  and replay `tofu apply` / `docker compose up` / `docker build` /
+  `kubectl apply` step by step.
 - **Builder** — drag-and-drop a Docker Compose stack; it generates a validated
   `compose.yaml`, `.env`, NGINX config and starter Dockerfiles, and runs a
   *simulated* load/throughput test (queueing model) to find bottlenecks.
@@ -23,7 +24,7 @@ Nested `CLAUDE.md` files load when you work in that directory:
 
 | File | Covers |
 |---|---|
-| `src/core/CLAUDE.md` | the format engine: graph model, adapters (Terraform / Compose / Dockerfile), how to add a format, catalog, views, ELK layout |
+| `src/core/CLAUDE.md` | the format engine: graph model, adapters (Terraform / Compose / Dockerfile / Kubernetes), how to add a format, catalog, views, ELK layout |
 | `src/features/builder/CLAUDE.md` | builder design model, file generation, validation rules, load model maths, canvas performance rules, recipes |
 | `README.md` | human-facing overview and feature list |
 
@@ -37,8 +38,8 @@ npm run build       # static build to dist/
 npm run preview     # serve dist/
 ```
 
-Verification = `npm run check` **and** a look in the browser. Open the four
-examples on the landing page (Compose app, AWS, Azure, GCP) and the builder's
+Verification = `npm run check` **and** a look in the browser. Open the five
+examples on the landing page (Compose app, AWS, Azure, GCP, Kubernetes) and the builder's
 "Web app starter"; the console must stay clean.
 
 ## Stack
@@ -170,8 +171,9 @@ and each edge placed in its lowest common ancestor container (done in
 ## Known limitations / roadmap
 
 - Expressions aren't evaluated (`count = var.n` → "×N"); `.tf.json` unsupported.
-- Kubernetes, Helm, CloudFormation, GitHub Actions — not yet (adapters planned;
-  landing page lists them as "coming soon"). Remote Compose includes aren't fetched.
+- Helm (templates are reported, not rendered), Kustomize, CloudFormation,
+  GitHub Actions — not yet (adapters planned; landing page lists them as
+  "coming soon"). Remote Compose includes aren't fetched.
 - Load testing is a model, not a measurement. Planned: a local helper that runs
   the generated stack with Docker + k6 and feeds real numbers into the same charts.
 - ELK alone is ~1.4 MB minified (only loaded with the viewer); a Web Worker build of
