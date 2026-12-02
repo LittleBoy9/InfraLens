@@ -49,7 +49,7 @@ npm run build      # static site in dist/ (host anywhere, no server needed)
 | **Simulate** | Animates the real dependency order (`tofu apply`, `docker compose up`, `docker build` and their reverse). Each step handles everything whose dependencies are ready, in parallel. Play, pause, step, change speed, and turn camera-follow on or off. |
 | **Explain anything** | Click a block for a plain-English description, file & line, apply step, *depends on* / *used by* (with the attribute), blast radius, settings, and syntax-highlighted source. |
 | **Navigate** | Hover to trace neighbours. Selecting highlights the whole upstream and downstream chain. Search, inventory by category, minimap, and Auto / → / ↓ layout. |
-| **Export** | Download the current diagram as PNG. Dark and light themes. |
+| **Export** | Export menu (keyboard accessible): **PNG**, **SVG**, copy PNG to the clipboard, **Mermaid** (`.mmd` or copy; nested subgraphs, ready for GitHub/GitLab Markdown) and **draw.io** (`.drawio`, editable in diagrams.net with the same layout and containers). Files are named `<project>-<easy|detailed>.<ext>`. Dark and light themes. |
 
 Keyboard: `E` easy view · `D` detailed view · `F` fit · `Space` play/pause simulation · `Esc` clear.
 
@@ -64,6 +64,7 @@ src/
 │   │   ├── terraform.ts  references, local modules, tfvars
 │   │   ├── compose.ts    services, networks, volumes, ports, depends_on, ${VAR} + .env, build: links
 │   │   └── dockerfile.ts stages, base images, COPY --from / RUN --mount, ARGs
+│   ├── export/           diagram as code: Mermaid flowchart, draw.io (mxGraph XML)
 │   └── model/
 │       ├── build.ts      shared node type, merges adapters, computes build steps
 │       ├── catalog.ts    resource types → category, icon, plain-English description

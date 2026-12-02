@@ -99,6 +99,23 @@ entries for common AWS/Azure/GCP/K8s types, regex `RULES` for the long tail
   container; `layoutBest('AUTO')` lays out both directions and keeps the one
   that fits the canvas at a larger zoom (DOWN must win by >10%).
 
+## Export (`export/`)
+
+Diagram-as-code from a `ViewGraph` (what's on screen, Easy or Detailed):
+- `mermaid.ts` → `flowchart LR|TB` (the direction the canvas used). Containers are
+  nested `subgraph`s; labels = name + caption (`common.ts` `nodeCaption`, same
+  text as the card); `ref` edges `-->`, explicit/glue `-.->`; edge labels in
+  Detailed (glue always). Text goes through `mermaidText` (Mermaid `#…;`
+  entities). Edges between a subgraph and its own contents are emitted as a
+  `%%` comment (Mermaid can't draw them).
+- `drawio.ts` → uncompressed `.drawio` (mxGraphModel). Needs positions: the
+  viewer passes the laid-out React Flow nodes (relative to their container, like
+  ELK); containers are `swimlane` cells and children are parented to them.
+  Labels are HTML (`html=1`): HTML-escape the text, then XML-escape the attribute.
+- Ids come from `safeIds` (`n_<sanitised>`, unique); output order is sorted by id
+  so re-exports diff cleanly. Image export (PNG/SVG) lives in the viewer
+  (`Diagram` handle `capture()` + `features/viewer/exportDiagram.ts`).
+
 ## Tests
 
 `model/build.test.ts` pins sample node counts, waves and key deps;
