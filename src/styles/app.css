@@ -1347,3 +1347,111 @@
   font-size: 11.5px;
   color: var(--accent);
 }
+
+/* =============================== SHARE LINK (components/ShareButton, App toast) */
+.share {
+  position: relative;
+}
+.share-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(380px, calc(100vw - 24px));
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  animation: share-in 0.15s ease-out;
+}
+@keyframes share-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.share-title {
+  font-weight: 600;
+}
+.share-note,
+.share-warn,
+.share-error {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.share-note svg,
+.share-warn svg,
+.share-error svg {
+  flex: none;
+  margin-top: 3px;
+}
+.share-warn {
+  color: var(--warn);
+}
+.share-error {
+  color: var(--danger);
+}
+.share-opt {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.share-opt input {
+  margin-top: 3px;
+}
+.share-row {
+  display: flex;
+  gap: 6px;
+}
+.share-row .input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+.share-meta {
+  color: var(--text-3);
+  font-size: 12px;
+  min-height: 1em;
+}
+.app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 32px));
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--danger);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  line-height: 1.45;
+  z-index: 100;
+}
+.app-toast b {
+  color: var(--danger);
+}
+.app-toast .btn {
+  flex: none;
+}
+.app-opening {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  background: var(--bg);
+}

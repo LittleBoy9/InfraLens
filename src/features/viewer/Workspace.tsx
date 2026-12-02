@@ -10,6 +10,8 @@ import { Sidebar } from './Sidebar'
 import { DetailsPanel } from './DetailsPanel'
 import { SimBar, type SimControl } from './SimBar'
 import { Logo } from '../../components/Logo'
+import { ShareButton } from '../../components/ShareButton'
+import { encodeProject, isSecretProne, linkFor } from '../../lib/share'
 import { ExportMenu } from './ExportMenu'
 import { runExport, type ExportAction } from './exportDiagram'
 
@@ -21,6 +23,9 @@ interface Props {
   onReset: () => void
   /** label for the back button when opened from the builder */
   backLabel?: string
+  /** view mode and root folder to start with (from a share link) */
+  initialMode?: ViewMode
+  initialRoot?: string
 }
 
 export function Workspace(props: Props) {
@@ -31,10 +36,10 @@ export function Workspace(props: Props) {
   )
 }
 
-function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Props) {
-  const [root, setRoot] = useState<string | undefined>(undefined)
+function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initialMode, initialRoot }: Props) {
+  const [root, setRoot] = useState<string | undefined>(initialRoot)
   const project = useMemo(() => buildProject(files, root), [files, root])
-  const [mode, setMode] = useState<ViewMode>('easy')
+  const [mode, setMode] = useState<ViewMode>(initialMode ?? 'easy')
   const [direction, setDirection] = useState<DirectionChoice>('AUTO')
   const [selected, setSelected] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -133,6 +138,14 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
     return new Set([sidebarHover])
   }, [sidebarHover, visibleIds, query, project])
 
+  // ---------- share link (files travel in the URL fragment, never to a server)
+  const secretFiles = useMemo(() => files.filter((f) => isSecretProne(f.path)).map((f) => f.path), [files])
+  const makeShareLink = useCallback(
+    async (withSecretFiles: boolean) =>
+      linkFor(await encodeProject({ name, mode, root, files: withSecretFiles ? files : files.filter((f) => !isSecretProne(f.path)) }), window.location.href),
+    [name, mode, root, files],
+  )
+
   const onExport = useCallback(
     (action: ExportAction) =>
       diagram.current ? runExport(action, { diagram: diagram.current, view, mode, name }) : Promise.reject(new Error('Nothing to export yet.')),
@@ -230,6 +243,7 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
               <Flame size={14} /> {project.verbs.downLabel}
             </button>
           ) : null}
+          <ShareButton makeLink={makeShareLink} secretFiles={secretFiles} what="code" />
           <ExportMenu onExport={onExport} />
           <button className="btn icon" onClick={onTheme} title="Toggle theme">
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
