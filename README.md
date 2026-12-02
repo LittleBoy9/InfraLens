@@ -53,6 +53,7 @@ npm run build      # static site in dist/ (host anywhere, no server needed)
 | **Simulate** | Animates the real dependency order (`tofu apply`, `docker compose up`, `docker build` and their reverse). Each step handles everything whose dependencies are ready, in parallel. Play, pause, step, change speed, and turn camera-follow on or off. |
 | **Plan review** | Upload a plan JSON: each block gets a *create* / *update* / *replace* / *delete* badge (always a word; green / amber / red only reinforce it), the overview shows the CLI summary, and the details panel lists changed attributes before → after. Sensitive values are masked, unknown ones read "(known after apply)", attributes that force a replacement are flagged. The simulation applies only the changes: deletes run in reverse dependency order. |
 | **Explain anything** | Click a block for a plain-English description, file & line, apply step, *depends on* / *used by* (with the attribute), blast radius, settings, and syntax-highlighted source. |
+| **Security hints** | Offline best-practice checks, no rule database or network: internet-open admin/DB ports, public buckets and databases, unencrypted storage, IAM `*` on `*`, hard-coded secrets (Terraform for AWS/Azure/GCP); privileged containers, `docker.sock` mounts, plain-text secrets, unpinned images (Compose); root user, `curl \| sh`, secrets in `ENV`/`ARG` (Dockerfile). The overview lists every issue by severity (click one to jump to it, hide low ones); affected blocks get a badge, and the details panel explains why and how to fix it. |
 | **Navigate** | Hover to trace neighbours. Selecting highlights the whole upstream and downstream chain. Search, inventory by category, minimap, and Auto / → / ↓ layout. |
 | **Export** | Export menu (keyboard accessible): **PNG**, **SVG**, copy PNG to the clipboard, **Mermaid** (`.mmd` or copy; nested subgraphs, ready for GitHub/GitLab Markdown) and **draw.io** (`.drawio`, editable in diagrams.net with the same layout and containers). Files are named `<project>-<easy|detailed>.<ext>`. Dark and light themes. |
 | **Fast start** | The landing page loads only itself: the viewer (React Flow + ELK layout) and the builder are separate chunks, fetched when you hover an example, the upload area or a builder button, and JSZip only when a `.zip` is read or written. |
@@ -76,6 +77,7 @@ src/
 │   │   ├── dockerfile.ts stages, base images, COPY --from / RUN --mount, ARGs
 │   │   └── tfplan.ts     plan / state JSON: instances, planned actions, before → after, masking
 │   ├── export/           diagram as code: Mermaid flowchart, draw.io (mxGraph XML)
+│   ├── checks/           security / best-practice rules (pure, offline) → findings per node
 │   └── model/
 │       ├── build.ts      shared node type, merges adapters, computes build steps
 │       ├── change.ts     planned actions, labels and the "Plan: …" summary
@@ -102,3 +104,4 @@ An arrow **A → B** means *B uses a value from A*, so A is created first (and d
 - Helm templates and Kustomize are not supported yet (Kubernetes manifests are). Remote Compose includes (git / OCI) are not fetched.
 - Secret-looking values (passwords, tokens) are masked in the details panel, but they are still in the source view.
 - Remote modules (registry/git) aren't downloaded, so they appear as one block.
+- Security hints only look at literal values: `cidr_blocks = var.allowed` or `${DB_PASSWORD}` are references and are never flagged, so a hint-free result is not a guarantee. `.tfvars` and `.env` values are not checked (that is where secrets belong).
