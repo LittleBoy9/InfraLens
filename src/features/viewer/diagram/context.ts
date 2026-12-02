@@ -3,6 +3,7 @@ import type { Project } from '../../../core/model/build'
 import type { ViewMode } from '../../../core/model/view'
 import type { Direction } from '../../../core/model/layout'
 import type { DiffStatus, EdgeDiffStatus } from '../../../core/model/diff'
+import type { NodeIssues } from '../../../core/checks'
 
 export type SimStatus = 'pending' | 'active' | 'done'
 
@@ -28,6 +29,8 @@ export interface DiagramCtx {
   searchHits: Set<string> | null
   showAllLabels: boolean
   diff: DiagramDiff | null
+  /** static-check findings per node (badges) */
+  issues: Map<string, NodeIssues>
   /** user prefers reduced motion: no SMIL packets, no animated camera */
   reducedMotion: boolean
 }

@@ -4,30 +4,25 @@
  * Graph: networks / volumes / secrets / configs → services (with depends_on
  * start order), the host machine → services that publish ports, ${VAR}
  * interpolation → env variables, and `build:` → the Dockerfile's final image.
+ *
+ * Multi-file: `include:` pulls other compose files into the project (nested,
+ * cycle-safe, conflicts reported) and `extends:` merges a base service in.
  */
-import { isMap, isScalar, LineCounter, parseDocument, type Pair } from 'yaml'
+import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Document, type Pair } from 'yaml'
 import { looksSecret, type AdapterResult, type Dep, type InfraNode, type SourceFile } from '../model/build'
 import type { Category } from '../model/catalog'
 import type { HclAttribute } from '../parser/hcl'
+import { asArray, asMap, dirOf, joinPath, mergeService, rebaseService } from './composeMerge'
 
 interface Options {
   envFiles: SourceFile[]
   dockerfiles: string[]
+  /** other uploaded files (YAML not detected as Compose, env files) that `include:`, `extends.file` and `env_file` may point at */
+  extraFiles?: SourceFile[]
 }
 
-const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
-
-function joinPath(...parts: string[]) {
-  const out: string[] = []
-  for (const part of parts.join('/').split('/')) {
-    if (!part || part === '.') continue
-    if (part === '..') out.pop()
-    else out.push(part)
-  }
-  return out.join('/')
-}
-
-const SERVICE_KINDS: [RegExp, Category, string, string][] = [
+/** image / name patterns → category, icon, plain-English role (shared with the Kubernetes adapter) */
+export const SERVICE_KINDS: [RegExp, Category, string, string][] = [
   [/(postgres|postgis|timescale|mysql|mariadb|mongo|cockroach|cassandra|scylla|couchdb|neo4j|influxdb|clickhouse|mssql|sqlserver|oracle)/, 'database', 'Database', 'Database'],
   [/(redis|valkey|memcached|keydb|dragonfly)/, 'database', 'Database', 'Cache'],
   [/(elasticsearch|opensearch|meilisearch|typesense|solr)/, 'database', 'Search', 'Search engine'],
@@ -37,11 +32,6 @@ const SERVICE_KINDS: [RegExp, Category, string, string][] = [
   [/(minio|localstack|azurite|seaweedfs)/, 'storage', 'HardDrive', 'Object storage'],
   [/(keycloak|vault|authelia|authentik|oauth2-proxy|dex)/, 'identity', 'KeyRound', 'Auth / secrets'],
 ]
-
-/** list-valued settings written wrong (a scalar, a map, null entries) must not crash the build */
-const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined) : v === null || v === undefined ? [] : typeof v === 'object' ? [] : [v])
-
-const asMap = <T>(v: unknown): Record<string, T> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, T>) : {})
 
 const INTERP = /\$\$|\$\{([A-Za-z_]\w*)(?:(:?[-?+])([^}]*))?\}|\$([A-Za-z_]\w*)/g
 
@@ -69,29 +59,247 @@ function parseEnv(src: string) {
   return m
 }
 
+interface Loaded {
+  file: SourceFile
+  doc: Document
+  lc: LineCounter
+  js: Record<string, unknown>
+}
+
+interface IncludeEntry {
+  /** upload-relative; several paths merge as overrides of each other */
+  paths: string[]
+  projectDir?: string
+  envFiles?: string[]
+  remote?: string
+  line: number
+}
+
+/** one Compose load: the directory relative paths resolve against, the env it interpolates with, and its place in the include tree */
+interface Ctx {
+  /** id prefix of the top-level project (`dir/` when several compose dirs) */
+  P: string
+  dir: string
+  env: Map<string, string>
+  envLabel: string
+  /** [group, file, include entry, file, entry, file …] ids, for conflict detection */
+  chain: number[]
+}
+
+type Range = { range?: [number, number, number] | null }
+
+const pairIn = (map: unknown, key: string): Pair | undefined =>
+  isMap(map) ? (map.items as Pair[]).find((p) => isScalar(p.key) && String(p.key.value) === key) : undefined
+
+const isOverride = (p: string) => /override/i.test(p.split('/').pop() ?? p)
+// base compose files first, overrides after (docker-compose.override.yml merges on top)
+const byLoadOrder = (a: SourceFile, b: SourceFile) => Number(isOverride(a.path)) - Number(isOverride(b.path)) || a.path.localeCompare(b.path)
+
 export function composeAdapter(files: SourceFile[], opts: Options): AdapterResult {
   const nodes = new Map<string, InfraNode>()
   const errors: AdapterResult['errors'] = []
   const unresolved: AdapterResult['unresolved'] = []
-  const dirs = new Set(files.map((f) => dirOf(f.path)))
-  const multiDir = dirs.size > 1
 
-  // base compose files first, overrides after (docker-compose.override.yml merges on top)
-  const ordered = [...files].sort((a, b) => Number(/override/i.test(a.path)) - Number(/override/i.test(b.path)) || a.path.localeCompare(b.path))
+  // everything include: / extends.file / env_file may point at
+  const byPath = new Map<string, SourceFile>()
+  for (const f of [...(opts.extraFiles ?? []), ...opts.envFiles, ...files]) byPath.set(f.path, f)
+  const cache = new Map<string, Loaded | undefined>()
+  const load = (path: string): Loaded | undefined => {
+    if (cache.has(path)) return cache.get(path)
+    const file = byPath.get(path)
+    let l: Loaded | undefined
+    if (file) {
+      const lc = new LineCounter()
+      const doc = parseDocument(file.content, { lineCounter: lc, uniqueKeys: false })
+      for (const e of doc.errors) errors.push({ file: path, line: lc.linePos(e.pos[0]).line, message: e.message.split('\n')[0] })
+      l = { file, doc, lc, js: asMap<unknown>(doc.toJS({ maxAliasCount: 1000 })) }
+    }
+    cache.set(path, l)
+    return l
+  }
 
-  for (const f of ordered) {
-    const dir = dirOf(f.path)
-    const P = multiDir && dir ? `${dir}/` : ''
-    const lc = new LineCounter()
-    const doc = parseDocument(f.content, { lineCounter: lc, uniqueKeys: false })
-    for (const e of doc.errors) errors.push({ file: f.path, line: lc.linePos(e.pos[0]).line, message: e.message.split('\n')[0] })
-    const js = (doc.toJS({ maxAliasCount: 1000 }) ?? {}) as Record<string, unknown>
-    if (!js || typeof js !== 'object') continue
+  // ---- include: (short form `- path`, long form `- path: … project_directory: … env_file: …`)
+  const includesOf = (l: Loaded): IncludeEntry[] => {
+    const dir = dirOf(l.file.path)
+    const key = pairIn(l.doc.contents, 'include')
+    const items = isSeq(key?.value) ? key.value.items : []
+    const keyRange = (key?.key as Range | undefined)?.range
+    const keyLine = keyRange ? l.lc.linePos(keyRange[0]).line : 1
+    const raw = l.js.include
+    const list = Array.isArray(raw) ? raw : asArray(raw)
+    const out: IncludeEntry[] = []
+    list.forEach((entry, i) => {
+      if (entry === null || entry === undefined) return
+      const r = (items[i] as Range | undefined)?.range
+      const line = r ? l.lc.linePos(r[0]).line : keyLine
+      const item = typeof entry === 'string' ? { path: entry } : asMap<unknown>(entry)
+      const paths = asArray(item.path).map(String)
+      if (!paths.length) return
+      const remote = paths.find((p) => /^([a-z][\w+.-]*:\/\/|git@)/i.test(p))
+      if (remote) {
+        out.push({ paths: [], remote, line })
+        return
+      }
+      out.push({
+        paths: paths.map((p) => joinPath(dir, p)),
+        projectDir: typeof item.project_directory === 'string' ? joinPath(dir, item.project_directory) : undefined,
+        envFiles: item.env_file !== undefined && item.env_file !== null ? asArray(item.env_file).map((e) => joinPath(dir, String(e))) : undefined,
+        line,
+      })
+    })
+    return out
+  }
+  const extendsSpec = (svc: unknown) => {
+    const ext = asMap<unknown>(svc).extends
+    const spec = typeof ext === 'string' ? { service: ext } : asMap<unknown>(ext)
+    return { service: typeof spec.service === 'string' ? spec.service : undefined, file: typeof spec.file === 'string' ? spec.file : undefined }
+  }
+
+  // ---- which files are projects: a file that another compose file includes or extends from belongs to that project
+  const refCache = new Map<string, string[]>()
+  const refsOf = (path: string): string[] => {
+    const hit = refCache.get(path)
+    if (hit) return hit
+    refCache.set(path, [])
+    const l = load(path)
+    const refs = l
+      ? [
+          ...includesOf(l).flatMap((e) => e.paths),
+          ...Object.values(asMap<unknown>(l.js.services)).flatMap((s) => {
+            const f = extendsSpec(s).file
+            return f ? [joinPath(dirOf(path), f)] : []
+          }),
+        ]
+      : []
+    refCache.set(path, refs)
+    return refs
+  }
+  const sorted = [...files].sort(byLoadOrder)
+  const reach = (p: string, seen: Set<string>) => {
+    if (seen.has(p)) return
+    seen.add(p)
+    for (const r of refsOf(p)) reach(r, seen)
+  }
+  // transitively: a compose file included via a non-Compose YAML (e.g. one with only networks:) is referenced too
+  const referenced = new Set<string>()
+  for (const f of sorted) {
+    const seen = new Set<string>()
+    for (const r of refsOf(f.path)) reach(r, seen)
+    seen.delete(f.path)
+    for (const p of seen) referenced.add(p)
+  }
+  const roots = sorted.filter((f) => !referenced.has(f.path))
+  const reached = new Set<string>()
+  roots.forEach((f) => reach(f.path, reached))
+  // files only reachable through an include cycle are still shown: promote one (a standard compose name first) to a project
+  const standard = (f: SourceFile) => Number(!/^(docker-)?compose\.ya?ml$/i.test(f.path.split('/').pop() ?? ''))
+  for (const f of [...sorted].sort((a, b) => standard(a) - standard(b)))
+    if (!reached.has(f.path)) {
+      roots.push(f)
+      reach(f.path, reached)
+    }
+  roots.sort(byLoadOrder)
+  const groups = new Map<string, SourceFile[]>()
+  for (const f of roots) {
+    const d = dirOf(f.path)
+    groups.set(d, [...(groups.get(d) ?? []), f])
+  }
+  const multiDir = groups.size > 1
+
+  const readEnv = (paths: string[], explicit: boolean, from: string) => {
     const env = new Map<string, string>()
-    // Compose only reads a file named exactly `.env` next to the compose file (.env.example etc. are ignored)
-    const envFile = opts.envFiles.find((e) => e.path === (dir ? `${dir}/.env` : '.env'))
-    if (envFile) for (const [k, v] of parseEnv(envFile.content)) env.set(k, v)
-    const envFileName = '.env'
+    for (const p of paths) {
+      const ef = byPath.get(p)
+      if (ef) for (const [k, v] of parseEnv(ef.content)) env.set(k, v)
+      else if (explicit) unresolved.push({ from, ref: `env_file ${p}: file not in the upload` })
+    }
+    return env
+  }
+
+  // ---- include conflicts: a file and its includes must not define the same resource; override files merge freely
+  let seq = 0
+  const owners = new Map<string, { chain: number[]; def: string; file: string }>()
+  const claim = (id: string, what: string, def: unknown, ctx: Ctx, file: string, line: number) => {
+    const json = JSON.stringify(def ?? null)
+    const o = owners.get(id)
+    if (!o) {
+      owners.set(id, { chain: ctx.chain, def: json, file })
+      return true
+    }
+    let i = 0
+    while (i < o.chain.length && i < ctx.chain.length && o.chain[i] === ctx.chain[i]) i++
+    // same file, or sibling files of one group / include path list (chains diverge at a file slot): override merge
+    const merge = i < o.chain.length && i < ctx.chain.length ? i % 2 === 1 || i === 0 : o.chain.length === ctx.chain.length
+    if (merge) return true
+    // the very same definition reached twice (a file included from two places) is fine
+    if (o.def !== json)
+      errors.push({ file, line, message: `${what} conflicts with the one defined in ${o.file}: Compose does not let a file redefine an included resource (list an override file in the include's path instead)` })
+    return false
+  }
+
+  // ---- extends: { service, file? } / extends: name → base config merged in (chains followed, cycles reported)
+  const resolveExtends = (
+    path: string,
+    svc: Record<string, unknown>,
+    targetDir: string,
+    stack: string[],
+    at: { id: string; file: string; line: number },
+  ): { svc: Record<string, unknown>; chain: string[]; inherited: string[] } | undefined => {
+    const spec = extendsSpec(svc)
+    if (!spec.service) return undefined
+    const basePath = spec.file ? joinPath(dirOf(path), spec.file) : path
+    const key = `${basePath}#${spec.service}`
+    if (stack.includes(key)) {
+      errors.push({ file: at.file, line: at.line, message: `extends cycle: ${[...stack, key].join(' → ')}` })
+      return undefined
+    }
+    const l = load(basePath)
+    if (!l) {
+      unresolved.push({ from: at.id, ref: `extends ${key}: file not in the upload` })
+      return undefined
+    }
+    const raw = asMap<unknown>(l.js.services)[spec.service]
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      unresolved.push({ from: at.id, ref: `extends ${key}: no service "${spec.service}" in ${basePath}` })
+      return undefined
+    }
+    // relative paths in a base from another file are relative to that file
+    const baseDir = basePath === path ? targetDir : dirOf(basePath)
+    const deeper = resolveExtends(basePath, raw as Record<string, unknown>, baseDir, [...stack, key], at)
+    const base = rebaseService(deeper?.svc ?? (raw as Record<string, unknown>), baseDir, targetDir)
+    return { svc: mergeService(base, svc), chain: [key, ...(deeper?.chain ?? [])], inherited: Object.keys(base).filter((k) => k !== 'extends') }
+  }
+
+  const loadFile = (path: string, ctx: Ctx, stack: string[]) => {
+    const l = load(path)
+    if (!l) return
+    // included projects load first; their resources join this one
+    for (const inc of includesOf(l)) {
+      if (inc.remote) {
+        unresolved.push({ from: path, ref: `include ${inc.remote}: remote includes are not fetched` })
+        continue
+      }
+      const dir = inc.projectDir ?? dirOf(inc.paths[0])
+      const env = readEnv(inc.envFiles ?? [dir ? `${dir}/.env` : '.env'], !!inc.envFiles, path)
+      const entry = seq++
+      for (const p of inc.paths) {
+        if (stack.includes(p)) {
+          errors.push({ file: path, line: inc.line, message: `include cycle: ${[...stack, p].join(' → ')} (skipped)` })
+          continue
+        }
+        if (!byPath.has(p)) {
+          unresolved.push({ from: path, ref: `include ${p}: file not in the upload` })
+          continue
+        }
+        loadFile(p, { P: ctx.P, dir, env, envLabel: inc.envFiles ? inc.envFiles.join(', ') : '.env', chain: [...ctx.chain, entry, seq++] }, [...stack, p])
+      }
+    }
+    processFile(l, ctx)
+  }
+
+  const processFile = (l: Loaded, cur: Ctx) => {
+    const { file: f, doc, lc, js } = l
+    const { P, env, dir, envLabel: envFileName } = cur
 
     // ---- line helpers
     const lineOf = (offset: number) => lc.linePos(offset).line
@@ -99,8 +307,6 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       const p = lc.linePos(offset)
       return p.col === 1 ? p.line - 1 : p.line
     }
-    const pairIn = (map: unknown, key: string): Pair | undefined =>
-      isMap(map) ? (map.items as Pair[]).find((p) => isScalar(p.key) && String(p.key.value) === key) : undefined
     const section = (name: string) => pairIn(doc.contents, name)?.value
     const span = (map: unknown, key: string) => {
       const p = pairIn(map, key)
@@ -139,8 +345,10 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       n.deps.push(d)
     }
 
-    const attrsOf = (map: unknown, obj: Record<string, unknown>): HclAttribute[] =>
-      Object.entries(obj ?? {}).map(([k, v]) => ({ name: k, expr: fmt(k, v), line: span(map, k).line }))
+    /** line of `key` in `map`, or `fallback` for settings that aren't written there (inherited through extends) */
+    const lineIn = (map: unknown, key: string, fallback: number) => (pairIn(map, key) ? span(map, key).line : fallback)
+    const attrsOf = (map: unknown, obj: Record<string, unknown>, fallback = 1): HclAttribute[] =>
+      Object.entries(obj ?? {}).map(([k, v]) => ({ name: k, expr: fmt(k, v), line: lineIn(map, k, fallback) }))
 
     // ---- ${VAR} interpolation → env variable nodes
     const varNode = (name: string, def: string | undefined, required: boolean, line: number) => {
@@ -163,6 +371,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
         value,
         valueFrom: fromFile !== undefined ? envFileName : def !== undefined ? 'default in compose file' : undefined,
         secret: looksSecret(name),
+        implicit: true,
       })
       if (value === undefined)
         n.requiredHint = required ? `Required: Compose stops with an error if ${name} is not set (in your shell or ${envFileName}).` : `Not set: Compose will use an empty string unless you set ${name} in your shell or ${envFileName}.`
@@ -190,6 +399,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       for (const [name, def] of Object.entries(asMap<unknown>(js[key]))) {
         const sp = span(map, name)
         const d = asMap<unknown>(def)
+        if (!claim(`${P}${key.slice(0, -1)}.${name}`, `${key}.${name}`, def, cur, f.path, sp.line)) continue
         const external = !!d.external
         const meta = {
           networks: { cat: 'network' as Category, icon: 'Network', label: 'Network', desc: `A private virtual network (${String(d.driver ?? 'bridge')} driver). Containers on the same network can reach each other by service name.` },
@@ -229,9 +439,15 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
     const networkDeps: [InfraNode, string][] = []
 
     for (const [name, raw] of Object.entries(services)) {
-      const svc = asMap<unknown>(raw)
+      const own = asMap<unknown>(raw)
       const svcAst = pairIn(servicesMap, name)?.value
       const sp = span(servicesMap, name)
+      const id = `${P}service.${name}`
+      // extends: merge the base service in; inherited settings point at the `extends:` line
+      const extLine = lineIn(svcAst, 'extends', sp.line)
+      const ext = own.extends !== undefined && own.extends !== null ? resolveExtends(f.path, own, dir, [`${f.path}#${name}`], { id, file: f.path, line: extLine }) : undefined
+      const svc = ext?.svc ?? own
+      if (!claim(id, `services.${name}`, svc, cur, f.path, sp.line)) continue
       const image = typeof svc.image === 'string' ? svc.image : undefined
       const build = svc.build as string | { context?: string; dockerfile?: string; target?: string } | undefined
       const ctx = typeof build === 'string' ? build : build?.context ?? (build ? '.' : undefined)
@@ -240,7 +456,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       const replicas = (svc.deploy as { replicas?: number } | undefined)?.replicas ?? (svc.scale as number | undefined)
 
       const n = mk({
-        id: `${P}service.${name}`,
+        id,
         kind: 'resource',
         type: image ?? (ctx ? `build: ${ctx}` : 'service'),
         name,
@@ -249,10 +465,14 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
         category: kindHit?.[1] ?? 'container',
         kindLabel: 'Service',
         friendly: `${kindHit?.[3] ?? 'Service'} · ${image ?? (ctx ? `built from ${ctx}` : 'container')}`,
-        attributes: attrsOf(svcAst, svc),
+        attributes: attrsOf(svcAst, svc, extLine),
         count: replicas && replicas !== 1 ? String(replicas) : undefined,
       })
       const notes: string[] = []
+      if (ext) {
+        const via = ext.chain.length > 1 ? `, which extends ${ext.chain.slice(1).join(' → ')}` : ''
+        notes.push(`Inherits ${ext.inherited.length ? ext.inherited.join(', ') : 'settings'} from extends ${ext.chain[0]}${via}; its own settings override or add to them.`)
+      }
 
       // depends_on: start order (with health conditions)
       const dependsOn = svc.depends_on
@@ -273,8 +493,6 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       }
       const netMode = typeof svc.network_mode === 'string' ? svc.network_mode : undefined
       if (netMode?.startsWith('service:')) addDep(n, { target: `${P}service.${netMode.slice(8)}`, via: 'network_mode', explicit: false })
-      const ext = svc.extends as { service?: string; file?: string } | undefined
-      if (ext?.service && !ext.file) addDep(n, { target: `${P}service.${ext.service}`, via: 'extends', explicit: false })
 
       // networks
       const nets = svc.networks && typeof svc.networks === 'object' && !Array.isArray(svc.networks) ? Object.keys(svc.networks) : asArray(svc.networks).map(String)
@@ -336,7 +554,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       }
 
       // ${VAR} interpolation anywhere in the service
-      for (const [k, v] of Object.entries(svc)) interp(n, v, k, span(svcAst, k).line)
+      for (const [k, v] of Object.entries(svc)) interp(n, v, k, lineIn(svcAst, k, extLine))
 
       const what = kindHit ? kindHit[3].toLowerCase() : 'application'
       n.description = `A container (${what}) ${image ? `running the image ${image}` : `built from the Dockerfile in ${ctx}`}. Compose starts it after everything it depends on${replicas && replicas > 1 ? `, and runs ${replicas} copies of it` : ''}.`
@@ -357,6 +575,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
         friendly: 'Network · created automatically',
         description: 'Compose creates this network automatically for services that do not list networks. Services on it reach each other by service name (e.g. http://api:3000).',
         containerRank: 3,
+        implicit: true,
       })
     for (const [n, net] of networkDeps) {
       const id = `${P}network.${net}`
@@ -379,7 +598,16 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
         description: 'The machine running Docker. Containers that publish ports (ports:) can be reached from here, and from outside if the machine is public.',
         creatable: false,
         easy: true,
+        implicit: true,
       })
+  }
+
+  for (const [dir, group] of groups) {
+    const P = multiDir && dir ? `${dir}/` : ''
+    // Compose only reads a file named exactly `.env` next to the compose file (.env.example etc. are ignored)
+    const env = readEnv([dir ? `${dir}/.env` : '.env'], false, '')
+    const g = seq++
+    for (const f of group) loadFile(f.path, { P, dir, env, envLabel: '.env', chain: [g, seq++] }, [f.path])
   }
 
   return { nodes: [...nodes.values()], errors, unresolved }

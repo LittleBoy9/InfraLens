@@ -2,10 +2,10 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import {
   Background, BackgroundVariant, Controls, MiniMap, ReactFlow, useNodesState, useReactFlow, getViewportForBounds,
 } from '@xyflow/react'
-import { toPng } from 'html-to-image'
+import type { toPng } from 'html-to-image'
 import '@xyflow/react/style.css'
 import type { ViewGraph } from '../../../core/model/view'
-import { layoutBest, type Direction, type DirectionChoice } from '../../../core/model/layout'
+import { layoutBest, type Direction, type DirectionChoice, type Positioned } from '../../../core/model/layout'
 import { DiagramContext, type DiagramCtx } from './context'
 import type { TfFlowNode } from './nodes'
 import type { FlowEdgeT } from './edges'
@@ -17,8 +17,16 @@ import { useReducedMotion } from '../../../components/useReducedMotion'
 export interface DiagramHandle {
   focusNodes: (ids: string[], opts?: { duration?: number; maxZoom?: number }) => void
   fit: () => void
-  exportPng: (fileName: string) => Promise<void>
+  /**
+   * Render the whole diagram (not just the visible part) with `render` — e.g. html-to-image's
+   * toPng/toSvg/toBlob — after preparing the DOM so edges and arrowheads survive the clone.
+   */
+  capture: <T>(render: (el: HTMLElement, options: CaptureOptions) => Promise<T>) => Promise<T>
+  /** current node boxes (relative to their container) and the layout direction in use */
+  layout: () => { direction: Direction; positions: Map<string, Positioned> }
 }
+
+export type CaptureOptions = NonNullable<Parameters<typeof toPng>[1]>
 
 interface Props {
   view: ViewGraph
@@ -36,6 +44,7 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
   const [hovered, setHovered] = useState<string | null>(null)
   const [laidOut, setLaidOut] = useState(false)
   const [usedDir, setUsedDir] = useState<Direction>('RIGHT')
+  const usedDirRef = useRef<Direction>('RIGHT')
   const layoutToken = useRef(0)
   const reducedMotion = useReducedMotion()
   // read inside async callbacks / imperative handlers without re-running layout
@@ -55,6 +64,7 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
       if (token !== layoutToken.current) return
       const pos = res.positions
       setUsedDir(res.direction)
+      usedDirRef.current = res.direction
       const depth = (id: string) => {
         let d = 0
         let p = view.nodes.find((n) => n.id === id)?.parent
@@ -149,10 +159,10 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
         rf.fitView({ nodes: present.map((id) => ({ id })), duration: reducedRef.current ? 0 : (opts?.duration ?? 600), padding: 0.35, maxZoom: opts?.maxZoom ?? 1.15 })
       },
       fit: () => rf.fitView({ padding: 0.12, duration: reducedRef.current ? 0 : 500 }),
-      exportPng: async (fileName) => {
+      capture: async (render) => {
         const root = rootRef.current
         const el = root?.querySelector<HTMLElement>('.react-flow__viewport')
-        if (!root || !el) return
+        if (!root || !el) throw new Error('Diagram is not ready')
         // large graphs only render on-screen nodes; render everything while capturing
         setExporting(true)
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
@@ -171,25 +181,26 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
           const height = Math.min(8000, Math.max(600, bounds.height * 1.5 + pad * 2))
           const vp = getViewportForBounds(bounds, width, height, 0.2, 3, pad)
           const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#000000'
-          const url = await toPng(el, {
+          return await render(el, {
             backgroundColor: bg,
             width,
             height,
             pixelRatio: 1,
             style: { width: `${width}px`, height: `${height}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
           })
-          const a = document.createElement('a')
-          a.href = url
-          a.download = fileName
-          a.click()
-        } catch (err) {
-          console.error('PNG export failed', err)
-          window.alert('Sorry, the PNG export failed. Try a smaller view (Easy mode) or another browser.')
         } finally {
           restore()
           markers?.remove()
           setExporting(false)
         }
+      },
+      layout: () => {
+        const positions = new Map<string, Positioned>()
+        for (const n of rf.getNodes()) {
+          // child positions are relative to their container, as in ELK and draw.io
+          positions.set(n.id, { x: n.position.x, y: n.position.y, width: n.width ?? n.measured?.width ?? 0, height: n.height ?? n.measured?.height ?? 0 })
+        }
+        return { direction: usedDirRef.current, positions }
       },
     }),
     [rf],
