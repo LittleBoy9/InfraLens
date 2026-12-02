@@ -3,7 +3,7 @@
  * fail or behave wrongly; warnings are risky for real use; info is advice.
  */
 import { buildProject } from '../../core/model/build'
-import type { Design, Generated } from './design'
+import { envReference, secretVar, type Design, type Generated } from './design'
 import { isStateful, templateById } from './templates'
 
 export type Severity = 'error' | 'warning' | 'info'
@@ -18,6 +18,9 @@ export interface Issue {
 }
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]*$/
+/** the "Any image" palette entry's example image: must be replaced before it can run */
+const PLACEHOLDER_IMAGE_RE = /(^|\/)your-(org|app)\b/
+const badPort = (p: number) => !Number.isInteger(p) || p < 1 || p > 65535
 
 export function validate(design: Design, gen: Generated): Issue[] {
   const issues: Issue[] = []
@@ -37,6 +40,8 @@ export function validate(design: Design, gen: Generated): Issue[] {
   // ---- images
   for (const s of svcs) {
     if (!s.build && !s.image.trim()) issues.push({ severity: 'error', serviceId: s.id, message: `${s.name}: no image set.`, fix: 'Enter an image such as nginx:1.27-alpine, or switch to "build from source".' })
+    else if (!s.build && PLACEHOLDER_IMAGE_RE.test(s.image))
+      issues.push({ severity: 'warning', serviceId: s.id, message: `${s.name}: "${s.image}" is a placeholder image.`, fix: 'Replace it with the real image of your app (registry/name:version), or switch to "build from source".' })
     else if (!s.build && (!/:[^/]+$/.test(s.image) || /:latest$/.test(s.image)))
       issues.push({ severity: 'warning', serviceId: s.id, message: `${s.name}: image "${s.image}" has no fixed version.`, fix: 'Pin a version tag (e.g. postgres:16.4) so every deploy runs the same thing.' })
   }
@@ -44,8 +49,13 @@ export function validate(design: Design, gen: Generated): Issue[] {
   // ---- ports
   const hostPorts = new Map<number, string>()
   for (const s of svcs) {
-    if (!s.hostPort) continue
-    if (s.hostPort < 1 || s.hostPort > 65535) issues.push({ severity: 'error', serviceId: s.id, message: `${s.name}: host port ${s.hostPort} is out of range.`, fix: 'Use a port between 1 and 65535.' })
+    if (s.containerPort !== undefined && badPort(s.containerPort))
+      issues.push({ severity: 'error', serviceId: s.id, message: `${s.name}: container port ${s.containerPort} is not a valid port.`, fix: 'Use a whole number between 1 and 65535, or leave it empty.' })
+    if (s.hostPort === undefined) continue
+    if (badPort(s.hostPort)) {
+      issues.push({ severity: 'error', serviceId: s.id, message: `${s.name}: host port ${s.hostPort} is not a valid port.`, fix: 'Use a whole number between 1 and 65535, or leave it empty.' })
+      continue
+    }
     if (!s.containerPort) issues.push({ severity: 'error', serviceId: s.id, message: `${s.name}: a host port is published but the container port is empty.`, fix: 'Set the port the app listens on inside the container.' })
     const other = hostPorts.get(s.hostPort)
     if (other) issues.push({ severity: 'error', serviceId: s.id, message: `${s.name} and ${other} both publish host port ${s.hostPort}.`, fix: 'Only one service can use a host port: change one of them.' })
@@ -68,12 +78,31 @@ export function validate(design: Design, gen: Generated): Issue[] {
       issues.push({ severity: 'error', serviceId: s.id, message: `${s.name}: ${t.label} cannot be scaled by adding Compose replicas.`, fix: 'Each replica would be a separate, unsynchronised copy. Keep 1 replica; scale with a bigger machine, a cache or a managed cluster.' })
     if (t.role === 'proxy' && !design.links.some((l) => l.from === s.id))
       issues.push({ severity: 'warning', serviceId: s.id, message: `${s.name}: the proxy is not connected to any app.`, fix: 'Drag a connection from the proxy to the app(s) it should forward to.' })
-    for (const e of s.env)
-      if (/pass|secret|token|key/i.test(e.key) && e.value && !e.value.startsWith('${'))
-        issues.push({ severity: 'warning', serviceId: s.id, message: `${s.name}: ${e.key} is written directly in the compose file.`, fix: 'Put secrets in .env and reference them as ${NAME} so they stay out of git.' })
+    for (const e of s.env) {
+      const key = e.key.trim()
+      const managed = t.secrets?.[key]
+      if (managed) {
+        // generate() always takes this key from .env, so whatever was typed here is not used
+        const v = secretVar(s, managed)
+        issues.push({ severity: 'warning', serviceId: s.id, message: `${s.name}: the ${key} you typed is ignored; it comes from ${v} in .env.`, fix: `Remove ${key} from the environment list. To choose the password yourself, change ${v} in .env.` })
+      } else if (/pass|secret|token|key/i.test(key) && e.value && !envReference(e.value))
+        issues.push({ severity: 'warning', serviceId: s.id, message: `${s.name}: ${key} is written directly in the compose file.`, fix: 'Put secrets in .env and reference them as ${NAME} so they stay out of git (InfraLens adds NAME to .env for you).' })
+    }
     if (!design.links.some((l) => l.from === s.id || l.to === s.id) && svcs.length > 1)
       issues.push({ severity: 'info', serviceId: s.id, message: `${s.name} is not connected to anything.`, fix: 'Drag from its right edge to a service it uses, or remove it.' })
-    if (s.replicas < 1) issues.push({ severity: 'error', serviceId: s.id, message: `${s.name}: replicas must be at least 1.` })
+    if (!Number.isInteger(s.replicas) || s.replicas < 1) issues.push({ severity: 'error', serviceId: s.id, message: `${s.name}: replicas must be a whole number of at least 1.` })
+    if (s.cpus !== undefined && !(s.cpus > 0))
+      issues.push({ severity: 'error', serviceId: s.id, message: `${s.name}: CPU limit ${s.cpus} is not valid.`, fix: 'Use a number above 0 (e.g. 0.5 or 2), or leave it empty.' })
+    if (s.memoryMb !== undefined && !(s.memoryMb >= 6))
+      issues.push({ severity: 'error', serviceId: s.id, message: `${s.name}: memory limit ${s.memoryMb} MB is not valid.`, fix: 'Docker needs at least 6 MB; use e.g. 256 or 512, or leave it empty.' })
+    if (!(s.capacity > 0) || !(s.latencyMs >= 0))
+      issues.push({ severity: 'error', serviceId: s.id, message: `${s.name}: performance settings must be positive numbers.`, fix: 'Set requests/s per replica above 0 and own latency to 0 ms or more.' })
+    if (t.role === 'proxy')
+      for (const l of design.links.filter((l) => l.from === s.id)) {
+        const up = byId.get(l.to)
+        if (up && !up.containerPort)
+          issues.push({ severity: 'error', serviceId: s.id, linkId: l.id, message: `${s.name} forwards to ${up.name}, but ${up.name} has no container port.`, fix: `Set the port ${up.name} listens on, or the proxy has nowhere to send its traffic.` })
+      }
   }
 
   // ---- links

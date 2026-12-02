@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { AlertTriangle, Check, CircleAlert, Copy, Download, Info, Plus, Trash2 } from 'lucide-react'
-import JSZip from 'jszip'
 import { CodeView } from '../../components/CodeView'
 import { Icon } from '../../components/Icon'
 import type { SourceFile } from '../../core/model/build'
+import { downloadZip } from './download'
 import { linkEnv, secretVar, type Design, type Link, type Service } from './design'
 import { isStateful, templateById } from './templates'
 import type { Issue } from './validate'
@@ -20,13 +20,14 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   )
 }
 
-function Num({ value, onChange, min, step, placeholder }: { value?: number; onChange: (v: number | undefined) => void; min?: number; step?: number; placeholder?: string }) {
+function Num({ value, onChange, min, max, step, placeholder }: { value?: number; onChange: (v: number | undefined) => void; min?: number; max?: number; step?: number; placeholder?: string }) {
   return (
     <input
       className="input"
       type="number"
       value={value ?? ''}
       min={min}
+      max={max}
       step={step}
       placeholder={placeholder}
       onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}
@@ -148,10 +149,18 @@ function ServiceInspector({ design, s, issues, onService, onDelete }: InspectorP
 
       <div className="bgrid2">
         <Field label="Container port" hint="Port the app listens on">
-          <Num value={s.containerPort} min={1} onChange={(v) => set({ containerPort: v })} placeholder="none" />
+          <Num
+            value={s.containerPort}
+            min={1}
+            max={65535}
+            step={1}
+            placeholder="none"
+            // keep a PORT variable that matched the old port in step with the new one
+            onChange={(v) => set({ containerPort: v, env: s.env.map((e) => (e.key.trim() === 'PORT' && v && e.value === String(s.containerPort) ? { ...e, value: String(v) } : e)) })}
+          />
         </Field>
         <Field label="Publish on host port" hint={s.hostPort ? `localhost:${s.hostPort}` : 'Not reachable from outside'}>
-          <Num value={s.hostPort} min={1} onChange={(v) => set({ hostPort: v })} placeholder="internal only" />
+          <Num value={s.hostPort} min={1} max={65535} step={1} onChange={(v) => set({ hostPort: v })} placeholder="internal only" />
         </Field>
       </div>
 
@@ -312,18 +321,6 @@ export function FilesPanel({ files, projectName }: { files: SourceFile[]; projec
       </p>
     </div>
   )
-}
-
-export async function downloadZip(files: SourceFile[], name: string) {
-  const zip = new JSZip()
-  const root = zip.folder(name || 'app')!
-  for (const f of files) root.file(f.path, f.content)
-  const blob = await zip.generateAsync({ type: 'blob' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = `${name || 'app'}.zip`
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000)
 }
 
 /* ------------------------------------------------------------------ problems */

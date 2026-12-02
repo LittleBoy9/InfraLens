@@ -73,9 +73,32 @@ export interface LoadResult {
 }
 
 const role = (s: Service) => templateById(s.template).role
-const effectiveReplicas = (s: Service) => (isStateful(role(s)) ? 1 : Math.max(1, s.replicas))
-/** capacity of the whole service; per-replica capacity assumes ~1 CPU */
-export const serviceCapacity = (s: Service) => effectiveReplicas(s) * s.capacity * (s.cpus && s.cpus < 1 ? s.cpus : 1)
+/** finite and > 0, else the fallback: invalid inputs (flagged by validate) never reach the charts as NaN/∞/negative */
+const positive = (v: number | undefined, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : fallback)
+const effectiveReplicas = (s: Service) => (isStateful(role(s)) ? 1 : Math.max(1, Math.round(positive(s.replicas, 1))))
+/** one replica's capacity; it assumes ~1 CPU, so a smaller CPU limit scales it down */
+const replicaCapacity = (s: Service) => positive(s.capacity, 1) * Math.min(1, positive(s.cpus, 1))
+/** capacity of the whole service */
+export const serviceCapacity = (s: Service) => effectiveReplicas(s) * replicaCapacity(s)
+const ownLatency = (s: Service) => (Number.isFinite(s.latencyMs) ? Math.max(0, s.latencyMs) : 0)
+
+/** services traffic can enter at (workers and monitoring do not take requests) */
+export const loadEntries = (design: Design) => design.services.filter((s) => role(s) !== 'worker' && role(s) !== 'monitor')
+
+/** best guess for where traffic enters: a published proxy, then a published app, any app, anything that takes requests */
+export function defaultEntryId(design: Design): string {
+  const svcs = design.services
+  return (
+    svcs.find((s) => role(s) === 'proxy' && s.hostPort) ??
+    svcs.find((s) => s.hostPort && role(s) === 'app') ??
+    svcs.find((s) => role(s) === 'app') ??
+    loadEntries(design)[0]
+  )?.id ?? ''
+}
+
+export type Status = 'good' | 'warning' | 'critical'
+export const utilStatus = (u: number): Status => (u >= 0.9 ? 'critical' : u >= 0.7 ? 'warning' : 'good')
+export const STATUS_LABEL: Record<Status, string> = { good: 'OK', warning: 'Busy', critical: 'Overloaded' }
 
 export function rateAt(cfg: Pick<LoadConfig, 'pattern' | 'peakRps' | 'durationS'>, t: number): number {
   const D = cfg.durationS
@@ -153,7 +176,7 @@ function step(g: Graph, entryId: string, offered: number, timeoutMs: number, bac
     if (!steady) backlog.set(id, B)
     const c = effectiveReplicas(s)
     const rho = Math.min(proc / mu, 0.995)
-    const S = s.latencyMs
+    const S = ownLatency(s)
     const wq = rho > 0 ? (S * Math.pow(rho, Math.sqrt(2 * (c + 1)) - 1)) / (c * (1 - rho)) : 0
     const qDelay = (B / mu) * 1000
     avgOwn.set(id, S + wq + qDelay)
@@ -275,12 +298,18 @@ function recommend(design: Design, cfg: LoadConfig, g: Graph, cap: Capacity): st
           (r === 'db' ? `put a cache (Redis) in front, reduce the ${fmt(calls)} quer${calls === 1 ? 'y' : 'ies'} per request, or give it a bigger machine.` : 'give it more CPU/memory or use a managed/clustered service.'),
       )
     } else {
-      const need = Math.ceil(t.arrival / (s.capacity * 0.7))
-      const behindProxy = design.links.some((l) => l.to === id && role(g.byId.get(l.from)!) === 'proxy')
-      out.push(
-        `Scale ${s.name} from ${s.replicas} to ${need} replica${need > 1 ? 's' : ''}: it would get ${fmt(t.arrival)} req/s but ${s.replicas} replica${s.replicas > 1 ? 's handle' : ' handles'} about ${fmt(serviceCapacity(s))} (${Math.round(t.util * 100)}% busy).` +
-          (!behindProxy && s.hostPort && need > 1 ? ' It publishes a host port, so put a reverse proxy in front first.' : ''),
-      )
+      // per replica, including the CPU-limit factor, so the advice matches the capacity shown
+      const need = Math.ceil(t.arrival / (replicaCapacity(s) * 0.7))
+      const have = effectiveReplicas(s)
+      const behindProxy = design.links.some((l) => l.to === id && g.byId.has(l.from) && role(g.byId.get(l.from)!) === 'proxy')
+      const busy = `would get ${fmt(t.arrival)} req/s but ${have} replica${have > 1 ? 's handle' : ' handles'} about ${fmt(serviceCapacity(s))} (${Math.round(t.util * 100)}% busy).`
+      if (r === 'proxy' && s.hostPort)
+        out.push(`${s.name} ${busy} A proxy that publishes a host port cannot be scaled with Compose replicas: give it more CPU, or put an external load balancer in front of several proxies.`)
+      else
+        out.push(
+          `Scale ${s.name} from ${have} to ${need} replica${need > 1 ? 's' : ''}: it ${busy}` +
+            (!behindProxy && s.hostPort && need > 1 ? ' It publishes a host port, so put a reverse proxy in front first.' : ''),
+        )
     }
   }
   if (st.p95E > cfg.sloMs && !out.length) {

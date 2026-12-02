@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider, useReactFlow, type Connection, type EdgeChangeset, type NodeChangeset,
 } from '@xyflow/react'
@@ -8,13 +8,16 @@ import type { SourceFile } from '../../core/model/build'
 import { Logo } from '../../components/Logo'
 import { Icon } from '../../components/Icon'
 import { EdgeMarkers } from '../../components/EdgeMarkers'
+import { prefersReducedMotion } from '../../components/useReducedMotion'
 import { CATEGORIES } from '../../core/model/catalog'
 import { ensureSecrets, generate, newService, starterDesign, uid, type Design, type Link, type Service } from './design'
 import { validate, type Severity } from './validate'
-import { findCapacity, runLoadTest, type LoadConfig, type LoadResult } from './loadModel'
+import { defaultEntryId, findCapacity, runLoadTest, type LoadConfig, type LoadResult } from './loadModel'
 import { TEMPLATES, templateById } from './templates'
-import { BuilderContext, builderEdgeTypes, builderNodeTypes, type BuilderCtx, type LinkEdge, type SvcNode } from './builderNodes'
-import { downloadZip, FilesPanel, Inspector, ProblemsPanel } from './panels'
+import { BuilderContext, type BuilderCtx, type LinkEdge, type SvcNode } from './context'
+import { LinkEdgeView, ServiceNode } from './builderNodes'
+import { FilesPanel, Inspector, ProblemsPanel } from './panels'
+import { downloadZip } from './download'
 import { LoadPanel } from './LoadPanel'
 import './builder.css'
 
@@ -22,6 +25,11 @@ const STORE = 'infralens-builder-v1'
 const DRAG_TYPE = 'application/x-infralens-template'
 
 type Sel = { type: 'svc' | 'link'; id: string } | null
+
+const nodeTypes = { svc: ServiceNode }
+const edgeTypes = { link: LinkEdgeView }
+/** camera moves are instant when the user asked for reduced motion */
+const motionMs = (ms: number) => (prefersReducedMotion() ? 0 : ms)
 type Tab = 'inspect' | 'files' | 'problems' | 'load'
 
 interface Props {
@@ -62,7 +70,10 @@ const toNode = (s: Service, selected: boolean, prev?: SvcNode): SvcNode => ({
  */
 const Canvas = memo(function Canvas({ services, sel, edges, ctx, theme, onPick, onRemove, onCommit, onEdgesChange, onConnect, isValidConnection, onPaneClick }: CanvasProps) {
   const [nodes, setNodes] = useState<SvcNode[]>(() => services.map((s) => toNode(s, sel?.type === 'svc' && sel.id === s.id)))
-  useEffect(() => {
+  // sync from props while rendering (React's "adjust state when a prop changes" pattern, no extra effect pass)
+  const [synced, setSynced] = useState({ services, sel })
+  if (synced.services !== services || synced.sel !== sel) {
+    setSynced({ services, sel })
     setNodes((prev) => {
       const byId = new Map(prev.map((n) => [n.id, n]))
       return services.map((s) => {
@@ -71,7 +82,7 @@ const Canvas = memo(function Canvas({ services, sel, edges, ctx, theme, onPick, 
         return p && p.data.svc === s && !!p.selected === selected ? p : toNode(s, selected, p)
       })
     })
-  }, [services, sel])
+  }
 
   const onNodesChange = useCallback(
     (changes: NodeChangeset<SvcNode>) => {
@@ -99,8 +110,8 @@ const Canvas = memo(function Canvas({ services, sel, edges, ctx, theme, onPick, 
       <ReactFlow<SvcNode, LinkEdge>
         nodes={nodes}
         edges={edges}
-        nodeTypes={builderNodeTypes}
-        edgeTypes={builderEdgeTypes}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeDragStop={onDragStop}
         onEdgesChange={onEdgesChange}
@@ -173,27 +184,38 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate }: Props) {
   const patchService = useCallback((id: string, patch: Partial<Service>) => update((d) => ({ ...d, services: d.services.map((s) => (s.id === id ? { ...s, ...patch } : s)) })), [update])
   const patchLink = useCallback((id: string, patch: Partial<Link>) => update((d) => ({ ...d, links: d.links.map((l) => (l.id === id ? { ...l, ...patch } : l)) })), [update])
   // ---------- delete with undo
+  // latest design for stable callbacks (updated after each commit, before any event can read it)
   const designRef = useRef(design)
-  designRef.current = design
-  const [undo, setUndo] = useState<{ label: string; design: Design } | null>(null)
+  useLayoutEffect(() => {
+    designRef.current = design
+  }, [design])
+  /** what the last delete removed; undo puts only these back, so later edits survive */
+  const [undo, setUndo] = useState<{ label: string; services: Service[]; links: Link[] } | null>(null)
   useEffect(() => {
     if (!undo) return
     const t = setTimeout(() => setUndo(null), 6000)
     return () => clearTimeout(t)
   }, [undo])
   const restore = useCallback(() => {
-    setUndo((u) => {
-      if (u) setDesign(u.design)
-      return null
+    if (!undo) return
+    setUndo(null)
+    update((d) => {
+      const ids = new Set(d.services.map((s) => s.id))
+      const services = [...d.services, ...undo.services.filter((s) => !ids.has(s.id))]
+      const alive = new Set(services.map((s) => s.id))
+      const links = [...d.links]
+      for (const l of undo.links)
+        if (alive.has(l.from) && alive.has(l.to) && !links.some((x) => x.id === l.id || (x.from === l.from && x.to === l.to))) links.push(l)
+      return { ...d, services, links }
     })
-  }, [])
+  }, [undo, update])
 
   const removeServices = useCallback(
     (ids: Set<string>) => {
       const before = designRef.current
       const names = before.services.filter((x) => ids.has(x.id)).map((x) => x.name)
       if (!names.length) return
-      setUndo({ label: `Deleted ${names.join(', ')}`, design: before })
+      setUndo({ label: `Deleted ${names.join(', ')}`, services: before.services.filter((x) => ids.has(x.id)), links: before.links.filter((l) => ids.has(l.from) || ids.has(l.to)) })
       update((d) => ({ ...d, services: d.services.filter((x) => !ids.has(x.id)), links: d.links.filter((l) => !ids.has(l.from) && !ids.has(l.to)) }))
       // deselect if the selected card, or a connection attached to it, was deleted
       const gone = (cur: Sel) =>
@@ -208,7 +230,7 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate }: Props) {
       const gone = before.links.filter((l) => ids.has(l.id))
       if (!gone.length) return
       const name = (id: string) => before.services.find((x) => x.id === id)?.name ?? '?'
-      setUndo({ label: gone.length === 1 ? `Removed ${name(gone[0].from)} → ${name(gone[0].to)}` : `Removed ${gone.length} connections`, design: before })
+      setUndo({ label: gone.length === 1 ? `Removed ${name(gone[0].from)} → ${name(gone[0].to)}` : `Removed ${gone.length} connections`, services: [], links: gone })
       update((d) => ({ ...d, links: d.links.filter((l) => !ids.has(l.id)) }))
       setSel((cur) => (cur?.type === 'link' && ids.has(cur.id) ? null : cur))
     },
@@ -288,6 +310,7 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate }: Props) {
 
   const onConnect = useCallback(
     (c: Connection) => {
+      const design = designRef.current
       if (!c.source || !c.target || c.source === c.target) return
       if (design.links.some((l) => l.from === c.source && l.to === c.target)) return
       const callee = design.services.find((s) => s.id === c.target)
@@ -296,50 +319,36 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate }: Props) {
       setSel({ type: 'link', id: link.id })
       setTab('inspect')
     },
-    [design, update],
+    [update],
   )
 
   // ---------- load test
-  const defaultEntry = () =>
-    (
-      design.services.find((s) => templateById(s.template).role === 'proxy' && s.hostPort) ??
-      design.services.find((s) => s.hostPort && templateById(s.template).role === 'app') ??
-      design.services.find((s) => templateById(s.template).role === 'app')
-    )?.id ?? ''
   const [cfg, setCfg] = useState<LoadConfig>(() => ({ entryId: '', pattern: 'ramp', peakRps: 1000, durationS: 120, timeoutMs: 5000, sloMs: 300 }))
-  const effectiveCfg = useMemo(() => ({ ...cfg, entryId: design.services.some((s) => s.id === cfg.entryId) ? cfg.entryId : defaultEntry() }), [cfg, design.services]) // eslint-disable-line react-hooks/exhaustive-deps
-  const [result, setResult] = useState<LoadResult | null>(null)
+  const effectiveCfg = useMemo(() => ({ ...cfg, entryId: design.services.some((s) => s.id === cfg.entryId) ? cfg.entryId : defaultEntryId(design) }), [cfg, design])
+  // a result belongs to the design content it was computed for: it goes stale when that changes (moving cards does not count)
+  const [lastRun, setRun] = useState<{ key: string; result: LoadResult } | null>(null)
+  const result = lastRun?.key === contentKey ? lastRun.result : null
   const [frame, setFrame] = useState(0)
-  const [playing, setPlaying] = useState(false)
+  const [playRequested, setPlaying] = useState(false)
+  const playing = playRequested && !!result && frame < result.ticks.length - 1
 
   const run = useCallback(
     (c: LoadConfig) => {
       if (!c.entryId) return
-      const r = runLoadTest(design, c)
-      setResult(r)
+      setRun({ key: contentKey, result: runLoadTest(design, c) })
       setFrame(0)
       setPlaying(true)
       setTab('load')
       setSel(null)
     },
-    [design],
+    [design, contentKey],
   )
 
   useEffect(() => {
     if (!playing || !result) return
-    if (frame >= result.ticks.length - 1) {
-      setPlaying(false)
-      return
-    }
-    const t = setTimeout(() => setFrame((f) => f + Math.max(1, Math.round(result.ticks.length / 140))), 50)
+    const t = setTimeout(() => setFrame((f) => Math.min(result.ticks.length - 1, f + Math.max(1, Math.round(result.ticks.length / 140)))), 50)
     return () => clearTimeout(t)
   }, [playing, frame, result])
-
-  // results go stale when the design changes (moving cards around does not count)
-  useEffect(() => {
-    setResult(null)
-    setPlaying(false)
-  }, [contentKey])
 
   const findMax = () => {
     const c = effectiveCfg
@@ -369,20 +378,25 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate }: Props) {
     return m
   }, [live, design])
 
+  // keyed on content, so dropping a card after a drag does not rebuild ctx (and re-render every card)
+  const proxyKey = design.services
+    .filter((s) => templateById(s.template).role === 'proxy')
+    .map((s) => s.id)
+    .join(',')
+  const proxyIds = useMemo(() => new Set(proxyKey ? proxyKey.split(',') : []), [proxyKey])
   const ctx = useMemo(() => {
     const sev = new Map<string, Severity>()
     const rank = { error: 0, warning: 1, info: 2 }
     for (const i of issues) if (i.serviceId && (!sev.has(i.serviceId) || rank[i.severity] < rank[sev.get(i.serviceId)!])) sev.set(i.serviceId, i.severity)
-    const proxyIds = new Set(design.services.filter((s) => templateById(s.template).role === 'proxy').map((s) => s.id))
     return { issues: sev, live: tab === 'load' ? live : null, linkRps: tab === 'load' ? linkRps : null, proxyIds, onDeleteService: deleteService, onDeleteLink: deleteLink }
-  }, [issues, live, linkRps, tab, design.services, deleteService, deleteLink])
+  }, [issues, live, linkRps, tab, proxyIds, deleteService, deleteLink])
 
   const select = (s: Sel) => {
     setSel(s)
     setTab('inspect')
     if (s?.type === 'svc') {
       const n = rf.getNode(s.id)
-      if (n) rf.fitView({ nodes: [{ id: s.id }], duration: 500, maxZoom: 1.2, padding: 0.6 })
+      if (n) rf.fitView({ nodes: [{ id: s.id }], duration: motionMs(500), maxZoom: 1.2, padding: 0.6 })
     }
   }
 
@@ -458,7 +472,8 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate }: Props) {
                   if (!design.services.length || confirm('Replace the canvas with the starter template?')) {
                     setDesign(starterDesign())
                     setSel(null)
-                    setTimeout(() => rf.fitView({ padding: 0.2, duration: 400 }), 60)
+                    setUndo(null)
+                    setTimeout(() => rf.fitView({ padding: 0.2, duration: motionMs(400) }), 60)
                   }
                 }}
               >
@@ -473,6 +488,7 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate }: Props) {
                   if (confirm('Remove everything from the canvas?')) {
                     setDesign((d) => ({ ...d, services: [], links: [] }))
                     setSel(null)
+                    setUndo(null)
                   }
                 }}
               >
