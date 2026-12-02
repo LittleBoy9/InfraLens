@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
-import { ArrowDown, ArrowRight, Download, Wand2, Eye, Flame, GitCompare, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
+import { ArrowDown, ArrowRight, Wand2, Eye, Flame, GitCompare, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
 import { buildProject, type SourceFile } from '../../core/model/build'
 import { computeView, type ViewMode } from '../../core/model/view'
+import { issuesByNode, runChecks } from '../../core/checks'
 import type { DirectionChoice } from '../../core/model/layout'
 import { Diagram, type DiagramHandle } from './diagram/Diagram'
 import type { SimState, SimStatus } from './diagram/context'
 import { Sidebar } from './Sidebar'
 import { DetailsPanel } from './DetailsPanel'
 import { SimBar, type SimControl } from './SimBar'
+import { SourcePanel } from './SourcePanel'
 import { Logo } from '../../components/Logo'
 import { useCompare, type CompareInput } from './diff/useCompare'
 import { CompareDialog } from './diff/CompareDialog'
 import { DiffBar } from './diff/DiffBar'
 import { DiffSidebar } from './diff/DiffSidebar'
 import { DiffDetails } from './diff/DiffDetails'
+import { ShareButton } from '../../components/ShareButton'
+import { encodeProject, isSecretProne, linkFor } from '../../lib/share'
+import { ExportMenu } from './ExportMenu'
+import { runExport, type ExportAction } from './exportDiagram'
 
 interface Props {
   files: SourceFile[]
@@ -24,6 +30,9 @@ interface Props {
   onReset: () => void
   /** label for the back button when opened from the builder */
   backLabel?: string
+  /** view mode and root folder to start with (from a share link) */
+  initialMode?: ViewMode
+  initialRoot?: string
 }
 
 export function Workspace(props: Props) {
@@ -34,17 +43,28 @@ export function Workspace(props: Props) {
   )
 }
 
-function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Props) {
-  const [root, setRoot] = useState<string | undefined>(undefined)
+function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initialMode, initialRoot }: Props) {
+  const [root, setRoot] = useState<string | undefined>(initialRoot)
   const project = useMemo(() => buildProject(files, root), [files, root])
-  const [mode, setMode] = useState<ViewMode>('easy')
+  const [mode, setMode] = useState<ViewMode>(initialMode ?? 'easy')
   const [direction, setDirection] = useState<DirectionChoice>('AUTO')
   const [selected, setSelected] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [sidebarHover, setSidebarHover] = useState<string | null>(null)
   const [showAllLabels, setShowAllLabels] = useState(false)
   const [simCtl, setSimCtl] = useState<SimControl | null>(null)
+  // code panel: file shown (null = closed) and the node hovered in it
+  const [codeFile, setCodeFile] = useState<string | null>(null)
+  const [codeHover, setCodeHover] = useState<string | null>(null)
   const diagram = useRef<DiagramHandle>(null)
+  // static security / best-practice hints (pure, offline)
+  const findings = useMemo(() => runChecks(project), [project])
+  const [hideLow, setHideLow] = useState(readHideLow)
+  const issues = useMemo(() => issuesByNode(hideLow ? findings.filter((f) => f.severity !== 'low') : findings), [findings, hideLow])
+  const toggleLow = () => {
+    writeHideLow(!hideLow)
+    setHideLow(!hideLow)
+  }
 
   // compare mode: the diagram shows both versions merged, sidebar/details show the changes
   const cmp = useCompare(project, name, mode)
@@ -122,27 +142,59 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
     return hits
   }, [query, view])
 
+  // selecting a node while the code panel is open makes the panel follow it to its file
+  const select = useCallback(
+    (id: string | null) => {
+      setSelected(id)
+      const file = id ? project.nodes.get(id)?.file : undefined
+      if (file) setCodeFile((f) => (f ? file : f))
+    },
+    [project],
+  )
+
   const pick = useCallback(
     (id: string) => {
-      setSelected(id)
+      select(id)
       if (visibleIds.has(id)) diagram.current?.focusNodes([id], { maxZoom: 1.2 })
     },
-    [visibleIds],
+    [visibleIds, select],
   )
+
+  const closeCode = useCallback(() => {
+    setCodeFile(null)
+    setCodeHover(null)
+  }, [])
 
   // A hovered sidebar item can be filtered out by typing without a mouseleave ever firing,
   // so only honour the hover while the item still matches the query (same rule as Sidebar).
   const externalFocus = useMemo(() => {
+    if (codeHover && visibleIds.has(codeHover)) return new Set([codeHover])
     if (!sidebarHover || !visibleIds.has(sidebarHover)) return null
     const q = query.trim().toLowerCase()
     const n = shown.nodes.get(sidebarHover)
     if (q && (!n || (!n.id.toLowerCase().includes(q) && !n.friendly.toLowerCase().includes(q)))) return null
     return new Set([sidebarHover])
-  }, [sidebarHover, visibleIds, query, shown])
+  }, [codeHover, sidebarHover, visibleIds, query, shown])
 
+  // ---------- share link (files travel in the URL fragment, never to a server)
+  const secretFiles = useMemo(() => files.filter((f) => isSecretProne(f.path)).map((f) => f.path), [files])
+  const makeShareLink = useCallback(
+    async (withSecretFiles: boolean) =>
+      linkFor(await encodeProject({ name, mode, root, files: withSecretFiles ? files : files.filter((f) => !isSecretProne(f.path)) }), window.location.href),
+    [name, mode, root, files],
+  )
+
+  const onExport = useCallback(
+    (action: ExportAction) =>
+      diagram.current ? runExport(action, { diagram: diagram.current, view, mode, name }) : Promise.reject(new Error('Nothing to export yet.')),
+    [view, mode, name],
+  )
+
+  // findings describe the loaded version only, so they are not drawn on the merged compare graph
+  const comparing = !!cmp.diff
   const ctx = useMemo(
-    () => ({ project: shown, mode, selected, sim, searchHits, showAllLabels, diff: cmp.diagram }),
-    [shown, mode, selected, sim, searchHits, showAllLabels, cmp.diagram],
+    () => ({ project: shown, mode, selected, sim, searchHits, showAllLabels, diff: cmp.diagram, issues: comparing ? NO_ISSUES : issues }),
+    [shown, mode, selected, sim, searchHits, showAllLabels, cmp.diagram, comparing, issues],
   )
 
   const startCompare = (input: CompareInput) => {
@@ -150,25 +202,27 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
     setSimCtl(null)
     setSelected(null)
     setQuery('')
+    closeCode()
     cmp.start(input)
   }
   const exitCompare = () => {
     setSelected(null)
     cmp.exit()
   }
-  const comparing = !!cmp.diff
   const simBlocked = comparing ? 'Simulation is off while comparing versions. Exit compare first.' : undefined
 
   // keyboard shortcuts: never steal keys from form fields, browser shortcuts (⌘F, ⌘D…)
   // or a focused control (Space must still press the focused button)
   const simOpen = !!simCtl
+  const codeOpen = !!codeFile
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // (no defaultPrevented check: React Flow preventDefaults Space for its pan key)
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const el = e.target instanceof Element ? e.target : null
       if (el?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && codeOpen) closeCode()
+      else if (e.key === 'Escape') {
         setSelected(null)
         setSimCtl(null)
       } else if (e.key === 'e') setMode('easy')
@@ -181,7 +235,7 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [simOpen])
+  }, [simOpen, codeOpen, closeCode])
 
   return (
     <div className="ws">
@@ -200,6 +254,7 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
                 // a different root has different waves; a running sim/selection would point at stale steps
                 setSimCtl(null)
                 setSelected(null)
+                closeCode()
                 setRoot(e.target.value)
               }} title="Which folder is the root module">
               {project.rootCandidates.map((c) => (
@@ -246,14 +301,15 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
               <Hammer size={14} /> {project.verbs.upLabel}
             </button>
           </span>
-          <span className="btn-tip" title={simBlocked}>
-            <button className="btn" disabled={comparing} onClick={() => startSim('destroy')} title={simBlocked ? undefined : `Animate ${project.verbs.downCmd} step by step`}>
-              <Flame size={14} /> {project.verbs.downLabel}
-            </button>
-          </span>
-          <button className="btn icon" onClick={() => diagram.current?.exportPng(`${name.replace(/[^\w.-]+/g, '_')}-${comparing ? 'diff' : mode}.png`)} title="Export PNG">
-            <Download size={15} />
-          </button>
+          {project.verbs.downLabel ? (
+            <span className="btn-tip" title={simBlocked}>
+              <button className="btn" disabled={comparing} onClick={() => startSim('destroy')} title={simBlocked ? undefined : `Animate ${project.verbs.downCmd} step by step`}>
+                <Flame size={14} /> {project.verbs.downLabel}
+              </button>
+            </span>
+          ) : null}
+          <ShareButton makeLink={makeShareLink} secretFiles={secretFiles} what="code" />
+          <ExportMenu onExport={onExport} />
           <button className="btn icon" onClick={onTheme} title="Toggle theme">
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
@@ -281,6 +337,8 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
             onPick={pick}
             onHover={setSidebarHover}
             visibleIds={visibleIds}
+            openFile={codeFile}
+            onOpenFile={setCodeFile}
           />
         )}
         <main className="canvas">
@@ -290,7 +348,7 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
               {project.errors.length ? <p className="muted">{project.errors.length} parse errors. See the overview panel.</p> : null}
             </div>
           ) : (
-            <Diagram ref={diagram} view={view} ctx={ctx} direction={direction} theme={theme} onSelect={setSelected} externalFocus={externalFocus} />
+            <Diagram ref={diagram} view={view} ctx={ctx} direction={direction} theme={theme} onSelect={select} externalFocus={externalFocus} />
           )}
           {cmp.diff && cmp.names ? (
             <DiffBar diff={cmp.diff} names={cmp.names} onlyChanges={cmp.onlyChanges} onOnlyChanges={cmp.setOnlyChanges} onSwap={cmp.swap} onExit={exitCompare} />
@@ -318,6 +376,18 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
             />
           ) : null}
         </main>
+        {codeFile && !comparing ? (
+          <SourcePanel
+            project={project}
+            file={codeFile}
+            selected={selected}
+            visibleIds={visibleIds}
+            onPick={pick}
+            onHover={setCodeHover}
+            onOpenFile={setCodeFile}
+            onClose={closeCode}
+          />
+        ) : null}
         {cmp.diff && cmp.names ? (
           <DiffDetails
             diff={cmp.diff}
@@ -337,10 +407,33 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
             visibleIds={visibleIds}
             onShowDetailed={() => setMode('detailed')}
             onStartSim={() => startSim('apply')}
+            onOpenFile={setCodeFile}
+            findings={findings}
+            hideLow={hideLow}
+            onToggleLow={toggleLow}
           />
         )}
       </div>
       {compareOpen ? <CompareDialog currentName={name} onCancel={() => setCompareOpen(false)} onCompare={startCompare} /> : null}
     </div>
   )
+}
+
+const NO_ISSUES: ReturnType<typeof issuesByNode> = new Map()
+
+// per-viewer convenience only: storage may be unavailable (private mode, blocked site data)
+const HIDE_LOW_KEY = 'infralens-hide-low'
+function readHideLow() {
+  try {
+    return localStorage.getItem(HIDE_LOW_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function writeHideLow(v: boolean) {
+  try {
+    localStorage.setItem(HIDE_LOW_KEY, v ? '1' : '0')
+  } catch {
+    // ignore
+  }
 }
