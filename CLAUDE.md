@@ -62,6 +62,7 @@ src/
   components/              shared UI only: Logo, Icon (lucide map), CodeView (HCL/YAML/Dockerfile highlight), EdgeMarkers,
                            ScreenLoader (lazy-screen progress bar, fallback, chunk-load error boundary)
   lib/files.ts             reading uploads (FileList, drag-drop folders, .zip), skip rules
+  lib/share.ts             share links: project/design ⇄ URL fragment (#v1:p=… / #v1:b=…)
   samples/                 example projects used by the landing page AND the tests
   styles/base.css          design tokens (dark + light), fonts, buttons/inputs, React Flow theming
   styles/fonts.css         self-hosted Geist / Geist Mono @font-face (woff2 from @fontsource-variable/*)
@@ -86,6 +87,15 @@ Dependency direction is one-way: `core` ← `components`/`lib` ← `features` �
 
 Edge direction everywhere: **source = dependency, target = dependent** (A → B
 means B uses A, so A is created first and destroyed last).
+
+**Share links** (`lib/share.ts`, UI in `components/ShareButton.tsx`): JSON →
+`CompressionStream('deflate-raw')` → base64url in the URL *fragment* (never sent
+to a server). `v1:p=` = viewer project `{n, m, r?, f: [[path, content]]}`,
+`v1:b=` = builder design (secrets stripped; `features/builder/shareDesign.ts`
+rebuilds it field by field). `App.tsx` decodes on start and on `hashchange`, keeps
+the hash for reloads and clears it on the way back to the landing page; bad links
+show a toast on the landing page. Decoding is untrusted input: inflate capped at
+8 MB, 1 MB per file, plain strings only. Bump the version if the payload changes.
 
 The builder is separate: its `Design` → `generate()` → real files → can be
 opened in the viewer ("Simulate up") through the same `buildProject` path.

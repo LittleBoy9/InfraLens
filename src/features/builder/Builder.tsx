@@ -19,6 +19,9 @@ import { LinkEdgeView, ServiceNode } from './builderNodes'
 import { FilesPanel, Inspector, ProblemsPanel } from './panels'
 import { downloadZip } from './download'
 import { LoadPanel } from './LoadPanel'
+import { ShareButton } from '../../components/ShareButton'
+import { encodeDesign, linkFor } from '../../lib/share'
+import { designForShare } from './shareDesign'
 import './builder.css'
 
 const STORE = 'infralens-builder-v1'
@@ -37,6 +40,12 @@ interface Props {
   onTheme: () => void
   onExit: () => void
   onSimulate: (files: SourceFile[], name: string) => void
+  /** opened from a share link: start from this design and don't save it in this browser until the user keeps it */
+  fromLink?: Design
+  /** while `fromLink` is set: every edit, so going to the viewer and back keeps it (must be stable) */
+  onLinkEdit?: (d: Design) => void
+  /** the user chose to keep the shared design as their own */
+  onKeepLink?: () => void
 }
 
 interface CanvasProps {
@@ -153,15 +162,20 @@ export function Builder(props: Props) {
   )
 }
 
-function BuilderInner({ theme, onTheme, onExit, onSimulate }: Props) {
+function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit, onKeepLink }: Props) {
   const rf = useReactFlow<SvcNode, LinkEdge>()
-  const [design, setDesign] = useState<Design>(loadDesign)
+  const [design, setDesign] = useState<Design>(() => fromLink ?? loadDesign())
   const [sel, setSel] = useState<Sel>(null)
   const [tab, setTab] = useState<Tab>('inspect')
   const wrapper = useRef<HTMLDivElement>(null)
 
-  // save in the background, at most every 400 ms
+  // save in the background, at most every 400 ms (a design opened from a link stays out of storage until kept)
+  const linked = !!fromLink
   useEffect(() => {
+    if (linked) {
+      onLinkEdit?.(design)
+      return
+    }
     const t = setTimeout(() => {
       try {
         localStorage.setItem(STORE, JSON.stringify(design))
@@ -170,7 +184,10 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate }: Props) {
       }
     }, 400)
     return () => clearTimeout(t)
-  }, [design])
+  }, [design, linked, onLinkEdit])
+
+  // share link: the design (minus generated passwords) travels in the URL fragment
+  const makeShareLink = useCallback(async () => linkFor(await encodeDesign(designForShare(design)), window.location.href), [design])
 
   // generated files and checks depend on content only, never on where cards sit on the canvas
   const contentKey = useMemo(() => JSON.stringify({ n: design.name, s: design.services.map(({ x: _x, y: _y, ...rest }) => rest), l: design.links, k: design.secrets }), [design])
@@ -412,6 +429,16 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate }: Props) {
         <div className="topbar-project">
           <span className="chip fmt">Builder · Docker Compose</span>
           <input className="input bname mono" value={design.name} onChange={(e) => setDesign((d) => ({ ...d, name: e.target.value }))} aria-label="Project name" />
+          {linked ? (
+            <>
+              <span className="chip" title="Opened from a share link. Edits are not saved in this browser until you keep the design.">
+                Shared link · not saved
+              </span>
+              <button className="btn ghost" onClick={onKeepLink} title="Save this design in this browser (replaces the builder design saved here)">
+                Keep
+              </button>
+            </>
+          ) : null}
         </div>
         <div className="topbar-center">
           <button className={`bstatus ${errors ? 'error' : warnings ? 'warning' : 'ok'}`} onClick={() => setTab('problems')} title="Validation">
@@ -426,6 +453,7 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate }: Props) {
           <button className="btn primary" onClick={() => onSimulate(gen.files, design.name)} disabled={!design.services.length} title="Open in the viewer and animate docker compose up">
             <PlayCircle size={14} /> Simulate up
           </button>
+          <ShareButton makeLink={makeShareLink} what="design" />
           <button className="btn icon" onClick={() => downloadZip(gen.files, design.name)} title="Download compose.yaml, .env, nginx config & Dockerfiles (.zip)">
             <Download size={15} />
           </button>
