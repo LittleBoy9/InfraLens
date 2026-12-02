@@ -50,6 +50,7 @@ npm run build      # static site in dist/ (host anywhere, no server needed)
 | **Explain anything** | Click a block for a plain-English description, file & line, apply step, *depends on* / *used by* (with the attribute), blast radius, settings, and syntax-highlighted source. |
 | **Navigate** | Hover to trace neighbours. Selecting highlights the whole upstream and downstream chain. Search, inventory by category, minimap, and Auto / → / ↓ layout. |
 | **Export** | Download the current diagram as PNG. Dark and light themes. |
+| **Share link** | **Share** copies a link that contains the uploaded files, view and root folder, compressed into the URL fragment (`#v1:p=…`). The fragment is never sent to a server, but anyone with the link can read the code. `.env` / `.tfvars` files are left out unless you tick the box. The size is shown, with a warning above ~30 000 characters (some apps cut long links). The builder's **Share** does the same for a design (without its generated passwords); a design opened from a link isn't saved in your browser until you click **Keep**. |
 
 Keyboard: `E` easy view · `D` detailed view · `F` fit · `Space` play/pause simulation · `Esc` clear.
 

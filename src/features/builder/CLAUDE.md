@@ -13,12 +13,16 @@
 | `context.ts` | `BuilderContext` (issues, live load, proxy ids, delete callbacks), `SvcNode` / `LinkEdge` types |
 | `panels.tsx` | Inspector (service / link / project), FilesPanel, ProblemsPanel |
 | `download.ts` | `downloadZip` (JSZip) |
+| `shareDesign.ts` | `designForShare` (drops secrets) / `designFromShare` (validates untrusted JSON) for `#v1:b=` links |
 | `LoadPanel.tsx`, `charts.tsx` | load-test UI; SVG `LineChart` + `UtilBars` (`utilStatus` / `STATUS_LABEL` live in `loadModel.ts`) |
 
 `.tsx` files export components only (oxlint `only-export-components`); shared
 values go in a `.ts` file.
 
 Design persists to `localStorage['infralens-builder-v1']` (debounced 400 ms).
+A design opened from a share link (`fromLink` prop) is *not* persisted: edits go
+to App via `onLinkEdit` (so Simulate up → back keeps them) until the user clicks
+**Keep**, which clears the hash and starts saving (replacing the stored design).
 
 ## Semantics
 
