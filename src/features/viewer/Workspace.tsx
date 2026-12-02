@@ -9,6 +9,7 @@ import type { SimState, SimStatus } from './diagram/context'
 import { Sidebar } from './Sidebar'
 import { DetailsPanel } from './DetailsPanel'
 import { SimBar, type SimControl } from './SimBar'
+import { SourcePanel } from './SourcePanel'
 import { Logo } from '../../components/Logo'
 
 interface Props {
@@ -39,6 +40,9 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
   const [sidebarHover, setSidebarHover] = useState<string | null>(null)
   const [showAllLabels, setShowAllLabels] = useState(false)
   const [simCtl, setSimCtl] = useState<SimControl | null>(null)
+  // code panel: file shown (null = closed) and the node hovered in it
+  const [codeFile, setCodeFile] = useState<string | null>(null)
+  const [codeHover, setCodeHover] = useState<string | null>(null)
   const diagram = useRef<DiagramHandle>(null)
 
   const view = useMemo(() => computeView(project, mode), [project, mode])
@@ -113,23 +117,39 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
     return hits
   }, [query, view])
 
+  // selecting a node while the code panel is open makes the panel follow it to its file
+  const select = useCallback(
+    (id: string | null) => {
+      setSelected(id)
+      const file = id ? project.nodes.get(id)?.file : undefined
+      if (file) setCodeFile((f) => (f ? file : f))
+    },
+    [project],
+  )
+
   const pick = useCallback(
     (id: string) => {
-      setSelected(id)
+      select(id)
       if (visibleIds.has(id)) diagram.current?.focusNodes([id], { maxZoom: 1.2 })
     },
-    [visibleIds],
+    [visibleIds, select],
   )
+
+  const closeCode = useCallback(() => {
+    setCodeFile(null)
+    setCodeHover(null)
+  }, [])
 
   // A hovered sidebar item can be filtered out by typing without a mouseleave ever firing,
   // so only honour the hover while the item still matches the query (same rule as Sidebar).
   const externalFocus = useMemo(() => {
+    if (codeHover && visibleIds.has(codeHover)) return new Set([codeHover])
     if (!sidebarHover || !visibleIds.has(sidebarHover)) return null
     const q = query.trim().toLowerCase()
     const n = project.nodes.get(sidebarHover)
     if (q && (!n || (!n.id.toLowerCase().includes(q) && !n.friendly.toLowerCase().includes(q)))) return null
     return new Set([sidebarHover])
-  }, [sidebarHover, visibleIds, query, project])
+  }, [codeHover, sidebarHover, visibleIds, query, project])
 
   const ctx = useMemo(
     () => ({ project, mode, selected, sim, searchHits, showAllLabels }),
@@ -139,13 +159,15 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
   // keyboard shortcuts: never steal keys from form fields, browser shortcuts (⌘F, ⌘D…)
   // or a focused control (Space must still press the focused button)
   const simOpen = !!simCtl
+  const codeOpen = !!codeFile
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // (no defaultPrevented check: React Flow preventDefaults Space for its pan key)
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const el = e.target instanceof Element ? e.target : null
       if (el?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && codeOpen) closeCode()
+      else if (e.key === 'Escape') {
         setSelected(null)
         setSimCtl(null)
       } else if (e.key === 'e') setMode('easy')
@@ -158,7 +180,7 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [simOpen])
+  }, [simOpen, codeOpen, closeCode])
 
   return (
     <div className="ws">
@@ -177,6 +199,7 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
                 // a different root has different waves; a running sim/selection would point at stale steps
                 setSimCtl(null)
                 setSelected(null)
+                closeCode()
                 setRoot(e.target.value)
               }} title="Which folder is the root module">
               {project.rootCandidates.map((c) => (
@@ -247,6 +270,8 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
           onPick={pick}
           onHover={setSidebarHover}
           visibleIds={visibleIds}
+          openFile={codeFile}
+          onOpenFile={setCodeFile}
         />
         <main className="canvas">
           {view.nodes.length === 0 ? (
@@ -255,7 +280,7 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
               {project.errors.length ? <p className="muted">{project.errors.length} parse errors. See the overview panel.</p> : null}
             </div>
           ) : (
-            <Diagram ref={diagram} view={view} ctx={ctx} direction={direction} theme={theme} onSelect={setSelected} externalFocus={externalFocus} />
+            <Diagram ref={diagram} view={view} ctx={ctx} direction={direction} theme={theme} onSelect={select} externalFocus={externalFocus} />
           )}
           <div className="canvas-hint">
             {mode === 'easy' ? (
@@ -279,6 +304,18 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
             />
           ) : null}
         </main>
+        {codeFile ? (
+          <SourcePanel
+            project={project}
+            file={codeFile}
+            selected={selected}
+            visibleIds={visibleIds}
+            onPick={pick}
+            onHover={setCodeHover}
+            onOpenFile={setCodeFile}
+            onClose={closeCode}
+          />
+        ) : null}
         <DetailsPanel
           project={project}
           selected={selected}
@@ -287,6 +324,7 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
           visibleIds={visibleIds}
           onShowDetailed={() => setMode('detailed')}
           onStartSim={() => startSim('apply')}
+          onOpenFile={setCodeFile}
         />
       </div>
     </div>
