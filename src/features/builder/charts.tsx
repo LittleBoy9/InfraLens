@@ -4,6 +4,7 @@
  * crosshair tooltip that lists every series, text in text colours (never series colours).
  */
 import { useMemo, useRef, useState } from 'react'
+import { STATUS_LABEL, utilStatus } from './loadModel'
 
 export interface Series {
   name: string
@@ -146,9 +147,6 @@ function spreadLabels(items: { name: string; y: number }[]) {
   return out
 }
 
-export type Status = 'good' | 'warning' | 'critical'
-export const utilStatus = (u: number): Status => (u >= 0.9 ? 'critical' : u >= 0.7 ? 'warning' : 'good')
-export const STATUS_LABEL: Record<Status, string> = { good: 'OK', warning: 'Busy', critical: 'Overloaded' }
 
 /** horizontal bars of peak utilisation; status colour always paired with a text label */
 export function UtilBars({ rows, onPick }: { rows: { id: string; name: string; util: number; detail: string }[]; onPick?: (id: string) => void }) {

@@ -1,28 +1,12 @@
-import { createContext, memo, useContext } from 'react'
-import { BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, Position, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react'
+import { memo, useContext } from 'react'
+import { BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, Position, type EdgeProps, type NodeProps } from '@xyflow/react'
 import { AlertTriangle, CircleAlert, HardDrive, HeartPulse, Trash2, X } from 'lucide-react'
 import { Icon } from '../../components/Icon'
+import { useReducedMotion } from '../../components/useReducedMotion'
 import { CATEGORIES } from '../../core/model/catalog'
-import type { Link, Service } from './design'
-import type { SvcTick } from './loadModel'
 import { templateById } from './templates'
-import { utilStatus } from './charts'
-import type { Severity } from './validate'
-
-export interface BuilderCtx {
-  issues: Map<string, Severity>
-  /** live load numbers during a test playback */
-  live: Record<string, SvcTick> | null
-  /** traffic per link during playback */
-  linkRps: Map<string, number> | null
-  proxyIds: Set<string>
-  onDeleteService?: (id: string) => void
-  onDeleteLink?: (id: string) => void
-}
-export const BuilderContext = createContext<BuilderCtx>({ issues: new Map(), live: null, linkRps: null, proxyIds: new Set() })
-
-export type SvcNode = Node<{ svc: Service }, 'svc'>
-export type LinkEdge = Edge<{ link: Link }, 'link'>
+import { utilStatus } from './loadModel'
+import { BuilderContext, type LinkEdge, type SvcNode } from './context'
 
 const fmtRps = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : n >= 10 ? n.toFixed(0) : n.toFixed(1))
 
@@ -92,6 +76,8 @@ export const ServiceNode = memo(function ServiceNode({ data, selected }: NodePro
 export const LinkEdgeView = memo(function LinkEdgeView(p: EdgeProps<LinkEdge>) {
   const { id, source, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected } = p
   const { linkRps, live, proxyIds, onDeleteLink } = useContext(BuilderContext)
+  // SMIL <animateMotion> ignores CSS, so reduced motion has to skip the packets here
+  const reduceMotion = useReducedMotion()
   const [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
   const link = data?.link
   const rps = linkRps?.get(id) ?? 0
@@ -101,7 +87,7 @@ export const LinkEdgeView = memo(function LinkEdgeView(p: EdgeProps<LinkEdge>) {
   return (
     <>
       <BaseEdge id={id} path={path} className={`bedge ${selected ? 'sel' : ''} ${live ? (rps > 0 ? 'flow' : 'off') : ''}`} style={{ strokeWidth: width }} markerEnd="url(#tv-arrow-base)" interactionWidth={18} />
-      {live && rps > 0 ? (
+      {live && rps > 0 && !reduceMotion ? (
         <circle r={Math.min(5, 2.5 + width / 4)} className="bedge-dot">
           <animateMotion dur={`${Math.max(0.35, 1.6 - Math.log10(1 + rps) * 0.35)}s`} repeatCount="indefinite" path={path} />
         </circle>
@@ -130,6 +116,3 @@ export const LinkEdgeView = memo(function LinkEdgeView(p: EdgeProps<LinkEdge>) {
     </>
   )
 })
-
-export const builderNodeTypes = { svc: ServiceNode }
-export const builderEdgeTypes = { link: LinkEdgeView }

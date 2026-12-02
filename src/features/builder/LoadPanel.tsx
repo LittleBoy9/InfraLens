@@ -1,8 +1,7 @@
 import { Gauge, Lightbulb, Play, Square, Zap } from 'lucide-react'
 import type { Design } from './design'
-import { type LoadConfig, type LoadResult, type Pattern } from './loadModel'
+import { loadEntries, type LoadConfig, type LoadResult, type Pattern } from './loadModel'
 import { LineChart, UtilBars } from './charts'
-import { templateById } from './templates'
 
 interface Props {
   design: Design
@@ -28,7 +27,7 @@ const PATTERNS: { id: Pattern; label: string; hint: string }[] = [
 const n0 = (v: number) => Math.round(v).toLocaleString()
 
 export function LoadPanel({ design, cfg, onCfg, result, frame, playing, onRun, onStop, onFindMax, onPick }: Props) {
-  const entries = design.services.filter((s) => !['worker', 'monitor'].includes(templateById(s.template).role))
+  const entries = loadEntries(design)
   const name = (id?: string) => design.services.find((s) => s.id === id)?.name ?? '—'
   const shown = result ? Math.min(result.ticks.length, frame + 1) : 0
   const ticks = result?.ticks.slice(0, shown) ?? []
