@@ -15,6 +15,8 @@ interface Props {
   visibleIds: Set<string>
   onShowDetailed: () => void
   onStartSim: () => void
+  /** show a file in the code panel (scrolled to the selected node) */
+  onOpenFile: (path: string) => void
 }
 
 const KIND_LABEL: Record<InfraNode['kind'], string> = {
@@ -55,7 +57,7 @@ function NodeRef({ project, id, onPick, extra }: { project: Project; id: string;
 }
 
 
-function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetailed }: Props & { node: InfraNode }) {
+function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetailed, onOpenFile }: Props & { node: InfraNode }) {
   const usedBy = useUsedBy(project)
   const users = usedBy.get(node.id) ?? []
   const file = project.files.find((f) => f.path === node.file)
@@ -148,9 +150,15 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
       <div className="d-meta">
         <div>
           <span>Defined in</span>
-          <b className="mono">
-            {node.file}:{node.line}
-          </b>
+          {file ? (
+            <button className="d-link mono" onClick={() => onOpenFile(node.file)} title="Open the file at this block">
+              {node.file}:{node.line}
+            </button>
+          ) : (
+            <b className="mono">
+              {node.file}:{node.line}
+            </b>
+          )}
         </div>
         {node.wave !== undefined ? (
           <div>
@@ -259,6 +267,9 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
         <section>
           <h4>
             <FileCode size={14} /> Source <span className="muted mono">{node.file}</span>
+            <button className="btn ghost d-open" onClick={() => onOpenFile(node.file)} title="Show the whole file, with every block linked to the diagram">
+              Open in file
+            </button>
           </h4>
           <CodeView code={snippet} startLine={node.line} lang={project.langOf(node.file)} />
         </section>
