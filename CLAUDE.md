@@ -170,8 +170,8 @@ and each edge placed in its lowest common ancestor container (done in
 ## Known limitations / roadmap
 
 - Expressions aren't evaluated (`count = var.n` → "×N"); `.tf.json` unsupported.
-- Compose `include:` / `extends.file`, Kubernetes, Helm, CloudFormation, GitHub
-  Actions — not yet (adapters planned; landing page lists them as "coming soon").
+- Kubernetes, Helm, CloudFormation, GitHub Actions — not yet (adapters planned;
+  landing page lists them as "coming soon"). Remote Compose includes aren't fetched.
 - Load testing is a model, not a measurement. Planned: a local helper that runs
   the generated stack with Docker + k6 and feeds real numbers into the same charts.
 - ELK alone is ~1.4 MB minified (only loaded with the viewer); a Web Worker build of
