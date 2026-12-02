@@ -3,6 +3,7 @@ import { ReactFlowProvider } from '@xyflow/react'
 import { ArrowDown, ArrowRight, Download, Wand2, Eye, Flame, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
 import { buildProject, type SourceFile } from '../../core/model/build'
 import { computeView, type ViewMode } from '../../core/model/view'
+import { issuesByNode, runChecks } from '../../core/checks'
 import type { DirectionChoice } from '../../core/model/layout'
 import { Diagram, type DiagramHandle } from './diagram/Diagram'
 import type { SimState, SimStatus } from './diagram/context'
@@ -40,6 +41,14 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
   const [showAllLabels, setShowAllLabels] = useState(false)
   const [simCtl, setSimCtl] = useState<SimControl | null>(null)
   const diagram = useRef<DiagramHandle>(null)
+  // static security / best-practice hints (pure, offline)
+  const findings = useMemo(() => runChecks(project), [project])
+  const [hideLow, setHideLow] = useState(readHideLow)
+  const issues = useMemo(() => issuesByNode(hideLow ? findings.filter((f) => f.severity !== 'low') : findings), [findings, hideLow])
+  const toggleLow = () => {
+    writeHideLow(!hideLow)
+    setHideLow(!hideLow)
+  }
 
   const view = useMemo(() => computeView(project, mode), [project, mode])
   const visibleIds = useMemo(() => new Set(view.nodes.map((n) => n.id)), [view])
@@ -132,8 +141,8 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
   }, [sidebarHover, visibleIds, query, project])
 
   const ctx = useMemo(
-    () => ({ project, mode, selected, sim, searchHits, showAllLabels }),
-    [project, mode, selected, sim, searchHits, showAllLabels],
+    () => ({ project, mode, selected, sim, searchHits, showAllLabels, issues }),
+    [project, mode, selected, sim, searchHits, showAllLabels, issues],
   )
 
   // keyboard shortcuts: never steal keys from form fields, browser shortcuts (⌘F, ⌘D…)
@@ -287,8 +296,28 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
           visibleIds={visibleIds}
           onShowDetailed={() => setMode('detailed')}
           onStartSim={() => startSim('apply')}
+          findings={findings}
+          hideLow={hideLow}
+          onToggleLow={toggleLow}
         />
       </div>
     </div>
   )
+}
+
+// per-viewer convenience only: storage may be unavailable (private mode, blocked site data)
+const HIDE_LOW_KEY = 'infralens-hide-low'
+function readHideLow() {
+  try {
+    return localStorage.getItem(HIDE_LOW_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function writeHideLow(v: boolean) {
+  try {
+    localStorage.setItem(HIDE_LOW_KEY, v ? '1' : '0')
+  } catch {
+    // ignore
+  }
 }

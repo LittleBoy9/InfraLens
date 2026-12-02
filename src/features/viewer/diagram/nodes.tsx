@@ -5,6 +5,7 @@ import { Icon } from '../../../components/Icon'
 import type { InfraNode } from '../../../core/model/build'
 import { useDiagram, type SimStatus } from './context'
 import { kindColor } from './kindColor'
+import { IssueBadge } from '../Issues'
 
 export type TfNodeData = { tf: InfraNode; isContainer: boolean }
 export type TfFlowNode = Node<TfNodeData, 'tf' | 'container'>
@@ -31,7 +32,7 @@ function StatusMark({ s, kind }: { s?: SimStatus; kind: 'apply' | 'destroy' }) {
 }
 
 function useNodeState(id: string) {
-  const { selected, focus, sim, searchHits } = useDiagram()
+  const { selected, focus, sim, searchHits, issues } = useDiagram()
   const s = sim?.status.get(id)
   const cls = [
     selected === id ? 'is-selected' : '',
@@ -41,7 +42,7 @@ function useNodeState(id: string) {
     searchHits?.has(id) ? 'is-hit' : '',
     sim ? `sim-${sim.kind} sim-${s ?? 'none'}` : '',
   ]
-  return { cls: cls.filter(Boolean).join(' '), status: s, simKind: sim?.kind ?? 'apply' }
+  return { cls: cls.filter(Boolean).join(' '), status: s, simKind: sim?.kind ?? 'apply', issues: issues.get(id) }
 }
 
 function Handles() {
@@ -58,7 +59,7 @@ function Handles() {
 export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<TfFlowNode>) {
   const n = data.tf
   const { mode } = useDiagram()
-  const { cls, status, simKind } = useNodeState(id)
+  const { cls, status, simKind, issues } = useNodeState(id)
   const color = kindColor(n)
   const small = n.kind === 'variable' || n.kind === 'local' || n.kind === 'output' || n.kind === 'provider'
 
@@ -76,6 +77,7 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
             {n.name}
           </div>
         </div>
+        {issues ? <IssueBadge issues={issues} /> : null}
       </div>
     )
   }
@@ -98,6 +100,7 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
           {mode === 'easy' ? (n.kind === 'module' ? `module · ${shortSrc(n.source)}` : n.friendly) : n.kind === 'module' ? shortSrc(n.source) : n.type}
         </div>
       </div>
+      {issues ? <IssueBadge issues={issues} /> : null}
       <StatusMark s={status} kind={simKind} />
     </div>
   )
@@ -110,7 +113,7 @@ function shortSrc(s?: string) {
 
 export const ContainerNode = memo(function ContainerNode({ id, data }: NodeProps<TfFlowNode>) {
   const n = data.tf
-  const { cls, status, simKind } = useNodeState(id)
+  const { cls, status, simKind, issues } = useNodeState(id)
   const color = kindColor(n)
   const isModule = n.kind === 'module'
   return (
@@ -123,6 +126,7 @@ export const ContainerNode = memo(function ContainerNode({ id, data }: NodeProps
         <span className="tcontainer-name">{n.name}</span>
         <span className="tcontainer-type">{isModule ? `module · ${shortSrc(n.source)}` : n.friendly}</span>
         {countBadge(n)}
+        {issues ? <IssueBadge issues={issues} /> : null}
         <StatusMark s={status} kind={simKind} />
       </div>
     </div>
