@@ -54,7 +54,7 @@ npm run build      # static site in dist/ (host anywhere, no server needed)
 | **Plan review** | Upload a plan JSON: each block gets a *create* / *update* / *replace* / *delete* badge (always a word; green / amber / red only reinforce it), the overview shows the CLI summary, and the details panel lists changed attributes before → after. Sensitive values are masked, unknown ones read "(known after apply)", attributes that force a replacement are flagged. The simulation applies only the changes: deletes run in reverse dependency order. |
 | **Explain anything** | Click a block for a plain-English description, file & line, apply step, *depends on* / *used by* (with the attribute), blast radius, settings, and syntax-highlighted source. |
 | **Navigate** | Hover to trace neighbours. Selecting highlights the whole upstream and downstream chain. Search, inventory by category, minimap, and Auto / → / ↓ layout. |
-| **Export** | Download the current diagram as PNG. Dark and light themes. |
+| **Export** | Export menu (keyboard accessible): **PNG**, **SVG**, copy PNG to the clipboard, **Mermaid** (`.mmd` or copy; nested subgraphs, ready for GitHub/GitLab Markdown) and **draw.io** (`.drawio`, editable in diagrams.net with the same layout and containers). Files are named `<project>-<easy|detailed>.<ext>`. Dark and light themes. |
 | **Fast start** | The landing page loads only itself: the viewer (React Flow + ELK layout) and the builder are separate chunks, fetched when you hover an example, the upload area or a builder button, and JSZip only when a `.zip` is read or written. |
 | **Private** | No backend, no analytics, no third-party requests: your files are read locally and even the fonts (Geist, Geist Mono) are served from the app itself. |
 
@@ -74,6 +74,7 @@ src/
 │   │   ├── kubernetes.ts manifests: namespaces, workloads, selectors, Ingress, config/secrets, HPA, RBAC, CRDs
 │   │   ├── dockerfile.ts stages, base images, COPY --from / RUN --mount, ARGs
 │   │   └── tfplan.ts     plan / state JSON: instances, planned actions, before → after, masking
+│   ├── export/           diagram as code: Mermaid flowchart, draw.io (mxGraph XML)
 │   └── model/
 │       ├── build.ts      shared node type, merges adapters, computes build steps
 │       ├── change.ts     planned actions, labels and the "Plan: …" summary

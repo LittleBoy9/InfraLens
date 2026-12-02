@@ -54,10 +54,10 @@ No Tailwind, no CSS-in-JS: plain CSS files with design tokens.
 src/
   main.tsx, App.tsx        screen switch: landing | viewer (Workspace) | builder (viewer + builder are React.lazy)
   screens.ts               the lazy import()s for viewer/builder + preloadScreen()
-  core/                    pure TS, NO React — parser, adapters, graph model, layout (see src/core/CLAUDE.md)
+  core/                    pure TS, NO React — parser, adapters, graph model, layout, export (see src/core/CLAUDE.md)
   features/
     landing/               Landing.tsx, HeroDemo.tsx (animated code→diagram demo), landing.css
-    viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, diagram/ (React Flow canvas)
+    viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, ExportMenu + exportDiagram.ts, diagram/ (React Flow canvas)
     builder/               Builder, templates, design/generate, validate, loadModel, charts (see its CLAUDE.md)
   components/              shared UI only: Logo, Icon (lucide map), CodeView (HCL/YAML/Dockerfile highlight), EdgeMarkers,
                            ScreenLoader (lazy-screen progress bar, fallback, chunk-load error boundary)
