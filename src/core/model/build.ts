@@ -79,6 +79,12 @@ export interface InfraNode {
   requiredHint?: string
   /** extra explanatory notes shown in the details panel */
   notes?: string[]
+  /**
+   * Not written out in the source: `line` only points at where it is implied or first
+   * referenced (Compose env vars, default network, host; Dockerfile base images). The
+   * code view doesn't map those lines to this node.
+   */
+  implicit?: boolean
 }
 
 

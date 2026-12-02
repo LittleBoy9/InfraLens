@@ -163,6 +163,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
         value,
         valueFrom: fromFile !== undefined ? envFileName : def !== undefined ? 'default in compose file' : undefined,
         secret: looksSecret(name),
+        implicit: true,
       })
       if (value === undefined)
         n.requiredHint = required ? `Required: Compose stops with an error if ${name} is not set (in your shell or ${envFileName}).` : `Not set: Compose will use an empty string unless you set ${name} in your shell or ${envFileName}.`
@@ -357,6 +358,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
         friendly: 'Network · created automatically',
         description: 'Compose creates this network automatically for services that do not list networks. Services on it reach each other by service name (e.g. http://api:3000).',
         containerRank: 3,
+        implicit: true,
       })
     for (const [n, net] of networkDeps) {
       const id = `${P}network.${net}`
@@ -379,6 +381,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
         description: 'The machine running Docker. Containers that publish ports (ports:) can be reached from here, and from outside if the machine is public.',
         creatable: false,
         easy: true,
+        implicit: true,
       })
   }
 
