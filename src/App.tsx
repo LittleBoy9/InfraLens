@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, useTransition } from 'react'
 import type { SourceFile } from './core/model/build'
 import { Landing } from './features/landing/Landing'
-import { Workspace } from './features/viewer/Workspace'
-import { Builder } from './features/builder/Builder'
+import { ScreenBoundary, ScreenFallback, ScreenProgress } from './components/ScreenLoader'
+import { loadBuilder, loadViewer, preloadScreen } from './screens'
 import './styles/app.css'
+
+// code-split: the landing page doesn't download React Flow / ELK until a screen needs them
+const Workspace = lazy(() => loadViewer().then((m) => ({ default: m.Workspace })))
+const Builder = lazy(() => loadBuilder().then((m) => ({ default: m.Builder })))
 
 type Theme = 'dark' | 'light'
 
@@ -32,9 +36,22 @@ export default function App() {
   }, [theme])
 
   const toggle = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+  // screen switches run as transitions: the current screen stays up (with a top progress bar)
+  // while a lazy chunk downloads, instead of blanking to a fallback
+  const [pending, startTransition] = useTransition()
+  const [target, setTarget] = useState<'viewer' | 'builder'>('viewer')
+  const open = (to: 'viewer' | 'builder', update: () => void) => {
+    setTarget(to)
+    startTransition(update)
+  }
+  const home = () => {
+    setLoaded(null)
+    setBuilding(false)
+  }
 
+  let screen
   if (loaded)
-    return (
+    screen = (
       <Workspace
         key={loaded.name + loaded.files.length}
         files={loaded.files}
@@ -45,14 +62,31 @@ export default function App() {
         onReset={() => setLoaded(null)}
       />
     )
-  if (building)
-    return (
+  else if (building)
+    screen = (
       <Builder
         theme={theme}
         onTheme={toggle}
         onExit={() => setBuilding(false)}
-        onSimulate={(files, name) => setLoaded({ files, name, fromBuilder: true })}
+        onSimulate={(files, name) => open('viewer', () => setLoaded({ files, name, fromBuilder: true }))}
       />
     )
-  return <Landing theme={theme} onTheme={toggle} onBuild={() => setBuilding(true)} onLoad={(files, name) => setLoaded({ files, name })} />
+  else
+    screen = (
+      <Landing
+        theme={theme}
+        onTheme={toggle}
+        onPreload={preloadScreen}
+        onBuild={() => open('builder', () => setBuilding(true))}
+        onLoad={(files, name) => open('viewer', () => setLoaded({ files, name }))}
+      />
+    )
+
+  const label = target === 'viewer' ? 'Loading viewer…' : 'Loading builder…'
+  return (
+    <ScreenBoundary onHome={home}>
+      <Suspense fallback={<ScreenFallback label={label} />}>{screen}</Suspense>
+      {pending && <ScreenProgress label={label} />}
+    </ScreenBoundary>
+  )
 }

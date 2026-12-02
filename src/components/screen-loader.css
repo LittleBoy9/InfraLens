@@ -1,0 +1,76 @@
+/* Loading states for the lazily loaded viewer / builder screens (see src/screens.ts). */
+
+.screen-fallback {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 13px;
+  text-align: center;
+  padding: 16px;
+}
+.screen-fallback b {
+  color: var(--text);
+  font-weight: 600;
+}
+.screen-fallback[role='status'] {
+  /* don't flash for a chunk that's already cached */
+  animation: screen-appear 0.2s ease-out 0.15s both;
+}
+.screen-fallback-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.screen-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 1000;
+  overflow: hidden;
+  pointer-events: none;
+  animation: screen-appear 0.2s ease-out 0.15s both;
+}
+.screen-progress span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 35%;
+  background: var(--accent);
+  animation: screen-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes screen-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes screen-slide {
+  from {
+    left: -35%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+/* reduced motion: a static bar instead of a sliding one (the global rule would freeze it off-screen) */
+@media (prefers-reduced-motion: reduce) {
+  .screen-progress span {
+    left: 0;
+    width: 100%;
+    opacity: 0.5;
+    animation: none !important;
+  }
+}

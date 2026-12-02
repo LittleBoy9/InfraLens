@@ -16,6 +16,8 @@ import './landing.css'
 interface Props {
   onLoad: (files: SourceFile[], name: string) => void
   onBuild: () => void
+  /** warm up a lazily loaded screen when the user shows intent (hover / focus / drag) */
+  onPreload?: (screen: 'viewer' | 'builder') => void
   theme: 'dark' | 'light'
   onTheme: () => void
 }
@@ -60,7 +62,7 @@ function useReveal() {
   }, [])
 }
 
-export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
+export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
   const [drag, setDrag] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -107,10 +109,17 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
     }
   }
 
+  // one delegated listener: any element marked data-preload="viewer|builder" warms that chunk
+  const preload = (e: { target: EventTarget }) => {
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-preload]') : null
+    const screen = el?.dataset.preload
+    if (screen === 'viewer' || screen === 'builder') onPreload?.(screen)
+  }
+
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   return (
-    <div className="lp">
+    <div className="lp" onPointerOver={preload} onFocus={preload} onDragEnter={preload}>
       {/* ------------------------------------------------ nav */}
       <header className={`lp-nav ${scrolled ? 'scrolled' : ''}`}>
         <div className="lp-wrap lp-nav-in">
@@ -128,7 +137,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
             <button className="btn ghost icon" onClick={onTheme} title="Toggle theme" aria-label="Toggle theme">
               {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             </button>
-            <button className="btn" onClick={onBuild}>
+            <button className="btn" onClick={onBuild} data-preload="builder">
               Open builder
             </button>
             <button className="btn primary" onClick={() => go('upload')}>
@@ -142,7 +151,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
       <section className="lp-hero">
         <div className="lp-grid-bg" aria-hidden />
         <div className="lp-wrap">
-          <button className="lp-eyebrow reveal" onClick={onBuild}>
+          <button className="lp-eyebrow reveal" onClick={onBuild} data-preload="builder">
             <span className="lp-eyebrow-tag">New</span> Visual Compose builder with load testing <ArrowRight size={13} />
           </button>
           <h1 className="lp-h1 reveal">
@@ -157,7 +166,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
             <button className="btn primary lg" onClick={() => go('upload')}>
               <Upload size={16} /> Upload your code
             </button>
-            <button className="btn lg" onClick={onBuild}>
+            <button className="btn lg" onClick={onBuild} data-preload="builder">
               <Blocks size={16} /> Build from scratch
             </button>
           </div>
@@ -313,6 +322,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
           </div>
           <div
             className={`lp-drop reveal ${drag ? 'drag' : ''} ${busy ? 'busy' : ''}`}
+            data-preload="viewer"
             onDragOver={(e) => {
               e.preventDefault()
               setDrag(true)
@@ -375,7 +385,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
             <span className="lp-num">04</span>
             <h2>Or open an example.</h2>
           </div>
-          <div className="lp-examples">
+          <div className="lp-examples" data-preload="viewer">
             {SAMPLES.map((s, i) => (
               <button key={s.id} className="lp-example reveal" style={{ transitionDelay: `${i * 60}ms` }} onClick={() => onLoad(s.files, s.name)}>
                 <span className="lp-example-tag mono">{s.tag}</span>
@@ -398,7 +408,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
             <button className="btn primary lg" onClick={() => go('upload')}>
               Upload your code
             </button>
-            <button className="btn lg" onClick={onBuild}>
+            <button className="btn lg" onClick={onBuild} data-preload="builder">
               Open the builder
             </button>
           </div>
@@ -414,7 +424,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
           <span className="muted">Client-side only. Your code never leaves the browser.</span>
           <span className="lp-footer-links">
             <button onClick={() => go('upload')}>Upload</button>
-            <button onClick={onBuild}>Builder</button>
+            <button onClick={onBuild} data-preload="builder">Builder</button>
             <button onClick={() => go('examples')}>Examples</button>
           </span>
         </div>
