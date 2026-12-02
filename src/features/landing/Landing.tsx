@@ -34,6 +34,7 @@ const SAMPLES = [
 const FORMATS: { name: string; ext: string; soon?: boolean }[] = [
   { name: 'Terraform', ext: '.tf' },
   { name: 'OpenTofu', ext: '.tofu' },
+  { name: 'Plan / state JSON', ext: 'tofu show -json' },
   { name: 'Docker Compose', ext: 'compose.yaml' },
   { name: 'Dockerfile', ext: 'Dockerfile' },
   { name: 'Kubernetes', ext: 'manifests .yaml' },
@@ -94,7 +95,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
   const finish = (files: SourceFile[], name: string) => {
     setBusy(false)
     if (!files.some((f) => detectFormat(f))) {
-      setError('No supported files found. Upload Terraform/OpenTofu (.tf), Docker Compose (compose.yaml), Dockerfiles or Kubernetes manifests, a folder, or a .zip of your repo.')
+      setError('No supported files found. Upload Terraform/OpenTofu (.tf or a plan from tofu show -json), Docker Compose (compose.yaml), Dockerfiles or Kubernetes manifests, a folder, or a .zip of your repo.')
       return
     }
     onLoad(files, name)
@@ -342,7 +343,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
               <Upload size={20} />
             </div>
             <div className="lp-drop-title">{busy ? 'Reading files…' : 'Drop files, a folder or a .zip here'}</div>
-            <div className="lp-drop-sub mono">.tf · .tofu · .tfvars · compose.yaml · Dockerfile · .env · k8s .yaml</div>
+            <div className="lp-drop-sub mono">.tf · .tofu · .tfvars · plan.json · compose.yaml · Dockerfile · .env · k8s .yaml</div>
             <div className="lp-drop-actions" onClick={(e) => e.stopPropagation()}>
               <button className="btn" onClick={() => fileInput.current?.click()}>
                 <FileArchive size={15} /> Files or .zip
@@ -358,7 +359,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
               ref={fileInput}
               type="file"
               multiple
-              accept=".tf,.tofu,.tfvars,.yml,.yaml,.zip,.env,.dockerfile,Dockerfile,Containerfile"
+              accept=".tf,.tofu,.tfvars,.json,.yml,.yaml,.zip,.env,.dockerfile,Dockerfile,Containerfile"
               hidden
               onChange={(e) => e.target.files?.length && handle(readFileList(e.target.files), e.target.files.length === 1 ? e.target.files[0].name : `${e.target.files.length} files`)}
             />
@@ -447,7 +448,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
         >
           <div className="modal" role="dialog" aria-modal="true" aria-labelledby="paste-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <b id="paste-title">Paste Terraform, Compose, Dockerfile or Kubernetes code</b>
+              <b id="paste-title">Paste Terraform, plan JSON, Compose, Dockerfile or Kubernetes code</b>
               <span className="muted">The format is detected automatically.</span>
             </div>
             <textarea
@@ -476,6 +477,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
 
 /** pick a file name so the right reader handles pasted code */
 function guessPasteName(code: string) {
+  if (/^\s*\{/.test(code)) return 'plan.json'
   if (/^\s*(#.*\n\s*)*(ARG\s.*\n\s*)*FROM\s/i.test(code)) return 'Dockerfile'
   if (/^services\s*:/m.test(code)) return 'compose.yaml'
   if (/^apiVersion\s*:/m.test(code) && /^kind\s*:/m.test(code)) return 'manifest.yaml'
