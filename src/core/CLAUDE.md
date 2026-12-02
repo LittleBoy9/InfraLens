@@ -208,20 +208,23 @@ Static security / best-practice hints: `runChecks(project) → Finding[]`
 plus `issuesByNode` / `countBySeverity` for the UI.
 
 - Rules are data: `{ id, format, severity, title, why, fix, check(project) → Hit[] }`
-  in `terraform.ts`, `compose.ts`, `dockerfile.ts`; a `Hit` may override any text
+  in `terraform.ts`, `compose.ts`, `dockerfile.ts`, `kubernetes.ts`; a `Hit` may override any text
   or the severity (e.g. port 22 = high, 8080 = medium). `runChecks` skips rules
   whose format isn't present and swallows a rule's exception.
 - **Only literal values fire.** Expressions/references (`var.x`, `${VAR}`, `$ARG`)
   are never evaluated, so never flagged. Terraform rules read node
-  `attributes`/`blocks`; Compose and Dockerfile rules re-read `project.files`
-  (adapter attributes are masked/truncated) and map back to the adapter's ids.
+  `attributes`/`blocks`; Compose, Dockerfile and Kubernetes rules re-read
+  `project.files` (adapter attributes are masked/truncated) and map back to the
+  adapter's ids. Kubernetes: `k8sObjects` (per document, `kind: List` items,
+  Helm templates skipped) and pod-spec helpers per workload kind; a container's
+  `securityContext` wins over the pod's; `$(VAR)` env values are references.
 - Secret detection (`secrets.ts`) builds on `looksSecret` but is stricter
   (`auth`-only names and metadata like `password_length`, `*_FILE` don't count).
 - Attach a finding to the node the user sees: e.g. an `aws_s3_bucket_acl` hit
   goes on the bucket it references (with the acl's file/line).
 - Adding a rule: add a row + check, positive AND negative tests in
-  `checks.test.ts`. The expected findings on the four samples are pinned there;
-  a new hit on a sample must be genuinely warranted.
+  `checks.test.ts` (Kubernetes: `kubernetes.test.ts`). The expected findings on
+  the samples are pinned there; a new hit on a sample must be genuinely warranted.
 
 ## Tests
 
