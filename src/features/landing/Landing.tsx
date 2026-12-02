@@ -10,12 +10,15 @@ import { awsSample } from '../../samples/aws'
 import { azureSample } from '../../samples/azure'
 import { gcpSample } from '../../samples/gcp'
 import { dockerSample } from '../../samples/docker'
+import { kubernetesSample } from '../../samples/kubernetes'
 import { detectFormat } from '../../core/adapters/detect'
 import './landing.css'
 
 interface Props {
   onLoad: (files: SourceFile[], name: string) => void
   onBuild: () => void
+  /** warm up a lazily loaded screen when the user shows intent (hover / focus / drag) */
+  onPreload?: (screen: 'viewer' | 'builder') => void
   theme: 'dark' | 'light'
   onTheme: () => void
 }
@@ -25,14 +28,16 @@ const SAMPLES = [
   { id: 'aws', name: 'AWS three-tier', desc: 'VPC, public and private subnets, NAT, ALB, Auto Scaling, RDS, S3, IAM.', files: awsSample, tag: 'terraform', stats: '31 resources · 8 steps' },
   { id: 'azure', name: 'Azure AKS platform', desc: 'Resource group, VNet, AKS, ACR, PostgreSQL Flexible Server, Key Vault.', files: azureSample, tag: 'terraform', stats: '15 resources · 5 steps' },
   { id: 'gcp', name: 'GCP serverless', desc: 'Cloud Run, Pub/Sub, Cloud SQL, a local module and a registry module.', files: gcpSample, tag: 'opentofu', stats: '10 resources · 2 modules' },
+  { id: 'kubernetes', name: 'Kubernetes shop', desc: 'Namespace, web and API Deployments, autoscaler, Postgres StatefulSet, Secrets, Ingress with TLS.', files: kubernetesSample, tag: 'kubernetes', stats: '15 objects · 5 steps' },
 ]
 
 const FORMATS: { name: string; ext: string; soon?: boolean }[] = [
   { name: 'Terraform', ext: '.tf' },
   { name: 'OpenTofu', ext: '.tofu' },
+  { name: 'Plan / state JSON', ext: 'tofu show -json' },
   { name: 'Docker Compose', ext: 'compose.yaml' },
   { name: 'Dockerfile', ext: 'Dockerfile' },
-  { name: 'Kubernetes', ext: '*.yaml', soon: true },
+  { name: 'Kubernetes', ext: 'manifests .yaml' },
   { name: 'CloudFormation', ext: 'template.yaml', soon: true },
   { name: 'GitHub Actions', ext: 'workflows/', soon: true },
 ]
@@ -60,7 +65,7 @@ function useReveal() {
   }, [])
 }
 
-export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
+export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
   const [drag, setDrag] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -90,7 +95,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
   const finish = (files: SourceFile[], name: string) => {
     setBusy(false)
     if (!files.some((f) => detectFormat(f))) {
-      setError('No supported files found. Upload Terraform/OpenTofu (.tf), Docker Compose (compose.yaml) or Dockerfiles, a folder, or a .zip of your repo.')
+      setError('No supported files found. Upload Terraform/OpenTofu (.tf or a plan from tofu show -json), Docker Compose (compose.yaml), Dockerfiles or Kubernetes manifests, a folder, or a .zip of your repo.')
       return
     }
     onLoad(files, name)
@@ -107,10 +112,17 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
     }
   }
 
+  // one delegated listener: any element marked data-preload="viewer|builder" warms that chunk
+  const preload = (e: { target: EventTarget }) => {
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-preload]') : null
+    const screen = el?.dataset.preload
+    if (screen === 'viewer' || screen === 'builder') onPreload?.(screen)
+  }
+
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   return (
-    <div className="lp">
+    <div className="lp" onPointerOver={preload} onFocus={preload} onDragEnter={preload}>
       {/* ------------------------------------------------ nav */}
       <header className={`lp-nav ${scrolled ? 'scrolled' : ''}`}>
         <div className="lp-wrap lp-nav-in">
@@ -128,7 +140,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
             <button className="btn ghost icon" onClick={onTheme} title="Toggle theme" aria-label="Toggle theme">
               {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             </button>
-            <button className="btn" onClick={onBuild}>
+            <button className="btn" onClick={onBuild} data-preload="builder">
               Open builder
             </button>
             <button className="btn primary" onClick={() => go('upload')}>
@@ -142,7 +154,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
       <section className="lp-hero">
         <div className="lp-grid-bg" aria-hidden />
         <div className="lp-wrap">
-          <button className="lp-eyebrow reveal" onClick={onBuild}>
+          <button className="lp-eyebrow reveal" onClick={onBuild} data-preload="builder">
             <span className="lp-eyebrow-tag">New</span> Visual Compose builder with load testing <ArrowRight size={13} />
           </button>
           <h1 className="lp-h1 reveal">
@@ -151,13 +163,13 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
             <span className="lp-h1-dim">before you ship it.</span>
           </h1>
           <p className="lp-lead reveal">
-            InfraLens turns Terraform, OpenTofu, Docker Compose and Dockerfiles into an interactive architecture diagram, replays exactly how it deploys, and stress-tests it. All in your browser.
+            InfraLens turns Terraform, OpenTofu, Docker Compose, Dockerfiles and Kubernetes manifests into an interactive architecture diagram, replays exactly how it deploys, and stress-tests it. All in your browser.
           </p>
           <div className="lp-ctas reveal">
             <button className="btn primary lg" onClick={() => go('upload')}>
               <Upload size={16} /> Upload your code
             </button>
-            <button className="btn lg" onClick={onBuild}>
+            <button className="btn lg" onClick={onBuild} data-preload="builder">
               <Blocks size={16} /> Build from scratch
             </button>
           </div>
@@ -168,7 +180,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
             <span>
               <ShieldCheck size={13} /> No sign-up
             </span>
-            <span className="mono">tf · tofu · compose · Dockerfile</span>
+            <span className="mono">tf · tofu · compose · Dockerfile · k8s</span>
           </div>
           <div className="lp-demo reveal">
             <HeroDemo />
@@ -313,6 +325,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
           </div>
           <div
             className={`lp-drop reveal ${drag ? 'drag' : ''} ${busy ? 'busy' : ''}`}
+            data-preload="viewer"
             onDragOver={(e) => {
               e.preventDefault()
               setDrag(true)
@@ -330,7 +343,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
               <Upload size={20} />
             </div>
             <div className="lp-drop-title">{busy ? 'Reading files…' : 'Drop files, a folder or a .zip here'}</div>
-            <div className="lp-drop-sub mono">.tf · .tofu · .tfvars · compose.yaml · Dockerfile · .env</div>
+            <div className="lp-drop-sub mono">.tf · .tofu · .tfvars · plan.json · compose.yaml · Dockerfile · .env · k8s .yaml</div>
             <div className="lp-drop-actions" onClick={(e) => e.stopPropagation()}>
               <button className="btn" onClick={() => fileInput.current?.click()}>
                 <FileArchive size={15} /> Files or .zip
@@ -346,7 +359,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
               ref={fileInput}
               type="file"
               multiple
-              accept=".tf,.tofu,.tfvars,.yml,.yaml,.zip,.env,.dockerfile,Dockerfile,Containerfile"
+              accept=".tf,.tofu,.tfvars,.json,.yml,.yaml,.zip,.env,.dockerfile,Dockerfile,Containerfile"
               hidden
               onChange={(e) => e.target.files?.length && handle(readFileList(e.target.files), e.target.files.length === 1 ? e.target.files[0].name : `${e.target.files.length} files`)}
             />
@@ -375,7 +388,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
             <span className="lp-num">04</span>
             <h2>Or open an example.</h2>
           </div>
-          <div className="lp-examples">
+          <div className="lp-examples" data-preload="viewer">
             {SAMPLES.map((s, i) => (
               <button key={s.id} className="lp-example reveal" style={{ transitionDelay: `${i * 60}ms` }} onClick={() => onLoad(s.files, s.name)}>
                 <span className="lp-example-tag mono">{s.tag}</span>
@@ -398,7 +411,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
             <button className="btn primary lg" onClick={() => go('upload')}>
               Upload your code
             </button>
-            <button className="btn lg" onClick={onBuild}>
+            <button className="btn lg" onClick={onBuild} data-preload="builder">
               Open the builder
             </button>
           </div>
@@ -414,7 +427,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
           <span className="muted">Client-side only. Your code never leaves the browser.</span>
           <span className="lp-footer-links">
             <button onClick={() => go('upload')}>Upload</button>
-            <button onClick={onBuild}>Builder</button>
+            <button onClick={onBuild} data-preload="builder">Builder</button>
             <button onClick={() => go('examples')}>Examples</button>
           </span>
         </div>
@@ -435,7 +448,7 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
         >
           <div className="modal" role="dialog" aria-modal="true" aria-labelledby="paste-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <b id="paste-title">Paste Terraform, Compose or Dockerfile code</b>
+              <b id="paste-title">Paste Terraform, plan JSON, Compose, Dockerfile or Kubernetes code</b>
               <span className="muted">The format is detected automatically.</span>
             </div>
             <textarea
@@ -464,7 +477,9 @@ export function Landing({ onLoad, onBuild, theme, onTheme }: Props) {
 
 /** pick a file name so the right reader handles pasted code */
 function guessPasteName(code: string) {
+  if (/^\s*\{/.test(code)) return 'plan.json'
   if (/^\s*(#.*\n\s*)*(ARG\s.*\n\s*)*FROM\s/i.test(code)) return 'Dockerfile'
   if (/^services\s*:/m.test(code)) return 'compose.yaml'
+  if (/^apiVersion\s*:/m.test(code) && /^kind\s*:/m.test(code)) return 'manifest.yaml'
   return 'main.tf'
 }

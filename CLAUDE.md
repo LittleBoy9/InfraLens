@@ -3,17 +3,20 @@
 Browser-only tool that turns infrastructure code into an interactive, animated
 architecture diagram. Three modes:
 
-- **Viewer** — upload Terraform/OpenTofu, Docker Compose or Dockerfiles (files,
-  folder or .zip). See an Easy (architecture) or Detailed (full graph) diagram,
-  click anything for a plain-English explanation, and replay `tofu apply` /
-  `docker compose up` / `docker build` step by step.
+- **Viewer** — upload Terraform/OpenTofu (HCL or a `show -json` plan/state),
+  Docker Compose, Dockerfiles or Kubernetes manifests (files, folder or .zip).
+  See an Easy (architecture) or Detailed (full graph) diagram, click anything
+  for a plain-English explanation, and replay `tofu apply` / `docker compose up`
+  / `docker build` / `kubectl apply` step by step.
 - **Builder** — drag-and-drop a Docker Compose stack; it generates a validated
   `compose.yaml`, `.env`, NGINX config and starter Dockerfiles, and runs a
   *simulated* load/throughput test (queueing model) to find bottlenecks.
 - **Landing** — the marketing/start page with an animated hero demo.
 
 **Nothing leaves the browser; there is no backend.** That is the product pitch —
-treat it as a constraint. No network calls with user data, no analytics on code.
+treat it as a constraint. No network calls with user data, no analytics on code,
+and no third-party requests at all (fonts are self-hosted; `src/styles/fonts.test.ts`
+fails if a stylesheet references a remote URL).
 
 ## Where the detail lives
 
@@ -21,7 +24,7 @@ Nested `CLAUDE.md` files load when you work in that directory:
 
 | File | Covers |
 |---|---|
-| `src/core/CLAUDE.md` | the format engine: graph model, adapters (Terraform / Compose / Dockerfile), how to add a format, catalog, views, ELK layout |
+| `src/core/CLAUDE.md` | the format engine: graph model, adapters (Terraform / Compose / Dockerfile / Kubernetes), how to add a format, catalog, views, ELK layout |
 | `src/features/builder/CLAUDE.md` | builder design model, file generation, validation rules, load model maths, canvas performance rules, recipes |
 | `README.md` | human-facing overview and feature list |
 
@@ -35,8 +38,8 @@ npm run build       # static build to dist/
 npm run preview     # serve dist/
 ```
 
-Verification = `npm run check` **and** a look in the browser. Open the four
-examples on the landing page (Compose app, AWS, Azure, GCP) and the builder's
+Verification = `npm run check` **and** a look in the browser. Open the five
+examples on the landing page (Compose app, AWS, Azure, GCP, Kubernetes) and the builder's
 "Web app starter"; the console must stay clean.
 
 ## Stack
@@ -49,17 +52,20 @@ No Tailwind, no CSS-in-JS: plain CSS files with design tokens.
 
 ```
 src/
-  main.tsx, App.tsx        screen switch: landing | viewer (Workspace) | builder
-  core/                    pure TS, NO React — parser, adapters, graph model, layout (see src/core/CLAUDE.md)
+  main.tsx, App.tsx        screen switch: landing | viewer (Workspace) | builder (viewer + builder are React.lazy)
+  screens.ts               the lazy import()s for viewer/builder + preloadScreen()
+  core/                    pure TS, NO React — parser, adapters, graph model, layout, export (see src/core/CLAUDE.md)
   features/
     landing/               Landing.tsx, HeroDemo.tsx (animated code→diagram demo), landing.css
-    viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, diagram/ (React Flow canvas)
+    viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, ExportMenu + exportDiagram.ts, diagram/ (React Flow canvas)
     builder/               Builder, templates, design/generate, validate, loadModel, charts (see its CLAUDE.md)
-  components/              shared UI only: Logo, Icon (lucide map), CodeView (HCL/YAML/Dockerfile highlight), EdgeMarkers
+  components/              shared UI only: Logo, Icon (lucide map), CodeView (HCL/YAML/Dockerfile highlight), EdgeMarkers,
+                           ScreenLoader (lazy-screen progress bar, fallback, chunk-load error boundary)
   lib/files.ts             reading uploads (FileList, drag-drop folders, .zip), skip rules
   lib/share.ts             share links: project/design ⇄ URL fragment (#v1:p=… / #v1:b=…)
   samples/                 example projects used by the landing page AND the tests
   styles/base.css          design tokens (dark + light), fonts, buttons/inputs, React Flow theming
+  styles/fonts.css         self-hosted Geist / Geist Mono @font-face (woff2 from @fontsource-variable/*)
   styles/app.css           workspace, sidebar, details, diagram nodes/edges, simulation styles
 public/favicon.svg         monochrome mark, adapts to light/dark tabs
 ```
@@ -106,7 +112,9 @@ opened in the viewer ("Simulate up") through the same `buildProject` path.
   chart colours; status colours always come with a text label).
 - No gradients/glows/purple accents — that was removed as "looks AI-generated".
   Primary button = solid `--accent` with `--accent-contrast` text.
-- Fonts: Geist + Geist Mono (Google Fonts import at top of `base.css`).
+- Fonts: Geist + Geist Mono, self-hosted variable woff2 from `@fontsource-variable/geist(-mono)`,
+  declared in `styles/fonts.css` under the plain family names `'Geist'` / `'Geist Mono'`
+  (imported by `base.css`). Never add a font CDN `@import` — it leaks visitors' IPs.
 - Every theme-dependent colour must be a token; light mode via
   `:root[data-theme='light']`, toggled in `App.tsx` (`localStorage['infralens-theme']`).
 - Respect `prefers-reduced-motion` for any new animation.
@@ -149,6 +157,15 @@ and each edge placed in its lowest common ancestor container (done in
   memoised `Canvas`, are committed on drag stop, and generation/validation are
   keyed on content (not positions). Breaking this made dragging visibly jerky.
 - Landing `HeroDemo` pauses its RAF loop when off-screen.
+- Code splitting: the landing chunk must not pull in React Flow, ELK, html-to-image or
+  JSZip. `Workspace` and `Builder` are `React.lazy` (via `src/screens.ts`); never import
+  them (or `core/model/layout.ts`, `@xyflow/react`) statically from `App.tsx`, `Landing`
+  or anything they import. JSZip is `await import('jszip')` in `lib/files.ts` and
+  `builder/download.ts`. Screen switches in `App.tsx` run in `startTransition`, so the
+  old screen stays up with a top progress bar while a chunk loads. Elements with
+  `data-preload="viewer|builder"` on the landing page warm the chunk on hover/focus/drag.
+  ELK has its own `elk` chunk (`vite.config.ts`); don't add a manual group for a
+  React-dependent package such as `@xyflow` — it absorbs React into the landing imports.
 
 ## Testing notes
 
@@ -164,10 +181,11 @@ and each edge placed in its lowest common ancestor container (done in
 ## Known limitations / roadmap
 
 - Expressions aren't evaluated (`count = var.n` → "×N"); `.tf.json` unsupported.
-- Compose `include:` / `extends.file`, Kubernetes, Helm, CloudFormation, GitHub
-  Actions — not yet (adapters planned; landing page lists them as "coming soon").
+- Helm (templates are reported, not rendered), Kustomize, CloudFormation,
+  GitHub Actions — not yet (adapters planned; landing page lists them as
+  "coming soon"). Remote Compose includes aren't fetched.
 - Load testing is a model, not a measurement. Planned: a local helper that runs
   the generated stack with Docker + k6 and feeds real numbers into the same charts.
-- Production bundle is > 500 kB (ELK is large) — candidates: lazy-load the
-  viewer/builder (`React.lazy`) so the landing page ships less.
+- ELK alone is ~1.4 MB minified (only loaded with the viewer); a Web Worker build of
+  ELK would keep layout off the main thread too.
 - Builder only targets Docker Compose; Terraform-for-AWS builder is a possible next step.

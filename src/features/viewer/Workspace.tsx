@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
-import { ArrowDown, ArrowRight, Download, Wand2, Eye, Flame, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
+import { ArrowDown, ArrowRight, Wand2, Eye, Flame, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
 import { buildProject, type SourceFile } from '../../core/model/build'
 import { computeView, type ViewMode } from '../../core/model/view'
 import type { DirectionChoice } from '../../core/model/layout'
@@ -12,6 +12,8 @@ import { SimBar, type SimControl } from './SimBar'
 import { Logo } from '../../components/Logo'
 import { ShareButton } from '../../components/ShareButton'
 import { encodeProject, isSecretProne, linkFor } from '../../lib/share'
+import { ExportMenu } from './ExportMenu'
+import { runExport, type ExportAction } from './exportDiagram'
 
 interface Props {
   files: SourceFile[]
@@ -144,6 +146,12 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
     [name, mode, root, files],
   )
 
+  const onExport = useCallback(
+    (action: ExportAction) =>
+      diagram.current ? runExport(action, { diagram: diagram.current, view, mode, name }) : Promise.reject(new Error('Nothing to export yet.')),
+    [view, mode, name],
+  )
+
   const ctx = useMemo(
     () => ({ project, mode, selected, sim, searchHits, showAllLabels }),
     [project, mode, selected, sim, searchHits, showAllLabels],
@@ -230,13 +238,13 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
           <button className="btn primary" onClick={() => startSim('apply')} title={`Animate ${project.verbs.upCmd} step by step`}>
             <Hammer size={14} /> {project.verbs.upLabel}
           </button>
-          <button className="btn" onClick={() => startSim('destroy')} title={`Animate ${project.verbs.downCmd} step by step`}>
-            <Flame size={14} /> {project.verbs.downLabel}
-          </button>
+          {project.verbs.downLabel ? (
+            <button className="btn" onClick={() => startSim('destroy')} title={`Animate ${project.verbs.downCmd} step by step`}>
+              <Flame size={14} /> {project.verbs.downLabel}
+            </button>
+          ) : null}
           <ShareButton makeLink={makeShareLink} secretFiles={secretFiles} what="code" />
-          <button className="btn icon" onClick={() => diagram.current?.exportPng(`${name.replace(/[^\w.-]+/g, '_')}-${mode}.png`)} title="Export PNG">
-            <Download size={15} />
-          </button>
+          <ExportMenu onExport={onExport} />
           <button className="btn icon" onClick={onTheme} title="Toggle theme">
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>

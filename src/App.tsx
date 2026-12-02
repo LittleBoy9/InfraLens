@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState, useTransition } from 'react'
 import { X } from 'lucide-react'
 import type { SourceFile } from './core/model/build'
 import type { ViewMode } from './core/model/view'
 import { detectFormat } from './core/adapters/detect'
 import { decodeShare, isShareHash, SHARE_ERRORS } from './lib/share'
 import { Landing } from './features/landing/Landing'
-import { Workspace } from './features/viewer/Workspace'
-import { Builder } from './features/builder/Builder'
 import type { Design } from './features/builder/design'
-import { designFromShare } from './features/builder/shareDesign'
+import { ScreenBoundary, ScreenFallback, ScreenProgress } from './components/ScreenLoader'
+import { loadBuilder, loadViewer, preloadScreen } from './screens'
 import './styles/app.css'
 
+// code-split: the landing page doesn't download React Flow / ELK until a screen needs them
+const Workspace = lazy(() => loadViewer().then((m) => ({ default: m.Workspace })))
+const Builder = lazy(() => loadBuilder().then((m) => ({ default: m.Builder })))
+
 type Theme = 'dark' | 'light'
+type Screen = 'viewer' | 'builder'
 
 function initialTheme(): Theme {
   try {
@@ -41,37 +45,60 @@ export default function App() {
   /** bumped per opened link, so a second link remounts the screen with its own data */
   const [linkKey, setLinkKey] = useState(0)
 
+  // screen switches run as transitions: the current screen stays up (with a top progress bar)
+  // while a lazy chunk downloads, instead of blanking to a fallback
+  const [pending, startTransition] = useTransition()
+  const [target, setTarget] = useState<Screen>('viewer')
+  const go = (to: Screen, update: () => void) => {
+    setTarget(to)
+    startTransition(update)
+  }
+
   useEffect(() => {
     let live = true
-    const open = async () => {
+    const openLink = async () => {
       const hash = window.location.hash
       if (!isShareHash(hash)) return
       setOpening(true)
       const r = await decodeShare(hash).catch(() => ({ kind: 'error' as const, message: SHARE_ERRORS.corrupt }))
       if (!live || hash !== window.location.hash) return
-      setOpening(false)
-      if (!r) return
+      if (!r) {
+        setOpening(false)
+        return
+      }
       if (r.kind === 'project' && r.project.files.some((f) => detectFormat(f))) {
+        preloadScreen('viewer')
         setShareError(null)
+        setTarget('viewer')
         setLinkKey((k) => k + 1)
         setBuilding(false)
         setLoaded({ files: r.project.files, name: r.project.name, mode: r.project.mode, root: r.project.root })
+        setOpening(false)
         return
       }
-      const design = r.kind === 'design' ? designFromShare(r.design) : null
-      if (design) {
-        setShareError(null)
-        setLinkKey((k) => k + 1)
-        setLoaded(null)
-        setLinkedDesign(design)
-        setBuilding(true)
-        return
+      if (r.kind === 'design') {
+        // the builder's validation code (templates) is loaded only for design links
+        preloadScreen('builder')
+        const { designFromShare } = await import('./features/builder/shareDesign')
+        if (!live || hash !== window.location.hash) return
+        const design = designFromShare(r.design)
+        if (design) {
+          setShareError(null)
+          setTarget('builder')
+          setLinkKey((k) => k + 1)
+          setLoaded(null)
+          setLinkedDesign(design)
+          setBuilding(true)
+          setOpening(false)
+          return
+        }
       }
+      setOpening(false)
       setShareError(r.kind === 'error' ? r.message : SHARE_ERRORS.shape)
       clearHash()
     }
-    void open()
-    const onHash = () => void open()
+    void openLink()
+    const onHash = () => void openLink()
     window.addEventListener('hashchange', onHash)
     return () => {
       live = false
@@ -94,10 +121,18 @@ export default function App() {
   }, [theme])
 
   const toggle = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+  const home = () => {
+    clearHash()
+    setLinkedDesign(null)
+    setLoaded(null)
+    setBuilding(false)
+  }
 
   if (opening) return <div className="app-opening">Opening shared link…</div>
+
+  let screen
   if (loaded)
-    return (
+    screen = (
       <Workspace
         key={`${linkKey}:${loaded.name}:${loaded.files.length}`}
         files={loaded.files}
@@ -113,8 +148,8 @@ export default function App() {
         }}
       />
     )
-  if (building)
-    return (
+  else if (building)
+    screen = (
       <Builder
         key={linkKey}
         theme={theme}
@@ -124,27 +159,35 @@ export default function App() {
           setLinkedDesign(null)
           setBuilding(false)
         }}
-        onSimulate={(files, name) => setLoaded({ files, name, fromBuilder: true })}
+        onSimulate={(files, name) => go('viewer', () => setLoaded({ files, name, fromBuilder: true }))}
         fromLink={linkedDesign ?? undefined}
         onLinkEdit={setLinkedDesign}
         onKeepLink={keepLinkedDesign}
       />
     )
-  return (
-    <>
+  else
+    screen = (
       <Landing
         theme={theme}
         onTheme={toggle}
+        onPreload={preloadScreen}
         onBuild={() => {
           setShareError(null)
-          setBuilding(true)
+          go('builder', () => setBuilding(true))
         }}
         onLoad={(files, name) => {
           setShareError(null)
-          setLoaded({ files, name })
+          go('viewer', () => setLoaded({ files, name }))
         }}
       />
-      {shareError ? (
+    )
+
+  const label = target === 'viewer' ? 'Loading viewer…' : 'Loading builder…'
+  return (
+    <ScreenBoundary onHome={home}>
+      <Suspense fallback={<ScreenFallback label={label} />}>{screen}</Suspense>
+      {pending && <ScreenProgress label={label} />}
+      {shareError && !loaded && !building ? (
         <div className="app-toast" role="alert">
           <span>
             <b>Could not open the link.</b> {shareError}
@@ -154,6 +197,6 @@ export default function App() {
           </button>
         </div>
       ) : null}
-    </>
+    </ScreenBoundary>
   )
 }
