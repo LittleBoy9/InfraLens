@@ -53,7 +53,8 @@ src/
   core/                    pure TS, NO React — parser, adapters, graph model, layout (see src/core/CLAUDE.md)
   features/
     landing/               Landing.tsx, HeroDemo.tsx (animated code→diagram demo), landing.css
-    viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, diagram/ (React Flow canvas)
+    viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, diagram/ (React Flow canvas),
+                           diff/ (compare mode: useCompare, CompareDialog, DiffBar, DiffSidebar, DiffDetails)
     builder/               Builder, templates, design/generate, validate, loadModel, charts (see its CLAUDE.md)
   components/              shared UI only: Logo, Icon (lucide map), CodeView (HCL/YAML/Dockerfile highlight), EdgeMarkers
   lib/files.ts             reading uploads (FileList, drag-drop folders, .zip), skip rules
@@ -80,6 +81,13 @@ Dependency direction is one-way: `core` ← `components`/`lib` ← `features` �
 
 Edge direction everywhere: **source = dependency, target = dependent** (A → B
 means B uses A, so A is created first and destroyed last).
+
+**Compare mode** (viewer "Compare…"): the other version goes through the same
+`buildProject`; `diffProjects(before, after)` (`core/model/diff.ts`) matches nodes
+by id and `computeDiffView` draws the merged graph (removed nodes kept, edges
+classified by comparing each version's view). `features/viewer/diff/useCompare`
+holds the state; Workspace swaps in `DiffSidebar` / `DiffDetails` / `DiffBar` and
+passes `diff` statuses through `DiagramCtx`. Simulation is disabled while comparing.
 
 The builder is separate: its `Design` → `generate()` → real files → can be
 opened in the viewer ("Simulate up") through the same `buildProject` path.
