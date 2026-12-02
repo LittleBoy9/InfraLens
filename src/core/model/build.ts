@@ -5,7 +5,7 @@
  */
 import type { HclAttribute, HclBlock } from '../parser/hcl'
 import type { Category } from './catalog'
-import { detectFormat } from '../adapters/detect'
+import { detectFormat, isYamlName } from '../adapters/detect'
 import { terraformAdapter } from '../adapters/terraform'
 import { composeAdapter } from '../adapters/compose'
 import { dockerfileAdapter } from '../adapters/dockerfile'
@@ -161,7 +161,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
       langs.set(f.path, fmt === 'terraform' ? 'hcl' : fmt === 'dockerfile' ? 'dockerfile' : 'yaml')
     } else {
       extras.push(f)
-      langs.set(f.path, /\.tfvars$/.test(f.path) ? 'hcl' : 'text')
+      langs.set(f.path, /\.tfvars$/.test(f.path) ? 'hcl' : isYamlName(f.path) ? 'yaml' : 'text')
     }
   }
 
@@ -217,6 +217,8 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
           envFiles: extras.filter((f) => /(^|\/)\.env$/.test(f.path)),
           // lets services that `build:` a folder link to the Dockerfile in it
           dockerfiles: byFormat.dockerfile.map((f) => f.path),
+          // files an include: / extends.file / env_file may point at
+          extraFiles: extras,
         }),
       byFormat.compose,
     )
