@@ -60,6 +60,22 @@ All return `AdapterResult { nodes, errors, unresolved, providers?, rootDir?, roo
   `asArray` (scalars, maps, null entries tolerated). Services on a single network nest in it
   (`containerRank: 3`). Profiled services are `creatable: false` (plain
   `compose up` skips them). Secret-looking env values are masked in attributes.
+  **Multi-file**: the adapter gets every uploaded file (`extraFiles`, so an
+  included YAML without `services:` is still found). Files another compose file
+  reaches via `include:` / `extends.file` (transitively) are *not* projects of
+  their own; the rest are roots, grouped per directory (overrides merge). A
+  root loads its includes first (depth-first, `stack` for cycle errors), each
+  include entry with its own project dir (`project_directory` or the first
+  path's dir) and env (`env_file` or that dir's `.env`), sharing the root's id
+  prefix. Conflicts use a load `chain` `[group, file, entry, file …]`: two
+  definitions diverging at a file slot (override / multi-path include) merge;
+  otherwise it's a `project.errors` conflict unless the definitions are
+  identical; the first loaded (the include) wins. `extends` is resolved per
+  service before anything else (`composeMerge.ts`: `mergeService` follows the
+  Compose merge rules, `rebaseService` fixes relative paths from another file's
+  dir); the node keeps its own file/line, inherited attributes point at the
+  `extends:` line and a note says `extends base.yml#web`. extends is not a
+  start-order dep. Tests: `adapters/compose.test.ts`.
 - `dockerfile.ts` — `parseDockerfile` (continuations, `# escape=`, heredocs).
   Stages link via `FROM <stage>`, `COPY --from`, `RUN --mount=…from=`; stages the
   final image doesn't need are `creatable:false` ("skipped by BuildKit").
