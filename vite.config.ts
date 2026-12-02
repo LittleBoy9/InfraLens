@@ -1,5 +1,7 @@
+/// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { configDefaults } from 'vitest/config'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -18,5 +20,9 @@ export default defineConfig({
     },
     // ELK alone is ~1.4 MB minified and can't be split further; it only loads with the viewer.
     chunkSizeWarningLimit: 1500,
+  },
+  test: {
+    // local agent worktrees hold full copies of the repo; don't run their tests
+    exclude: [...configDefaults.exclude, '.claude/**'],
   },
 })
