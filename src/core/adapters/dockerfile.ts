@@ -161,6 +161,7 @@ export function dockerfileAdapter(files: SourceFile[]): AdapterResult {
         friendly: info.name,
         kindLabel: 'Base image',
         easy: true,
+        implicit: true,
         description: `${info.desc} It is pulled from a registry (Docker Hub unless another registry is named) and everything in the stage is built on top of it.`,
       })
       images.set(ref, n)
@@ -225,7 +226,6 @@ export function dockerfileAdapter(files: SourceFile[]): AdapterResult {
           addDep(node, { target: img.id, via: 'FROM', explicit: false })
         }
         linkArgRefs(node, image, 'FROM')
-        if (cur) cur.node.endLine = ins.line - 1
         cur = { node, key, alias, index, base: image, lastLine: ins.endLine, steps: 0 }
         stages.push(cur)
         continue

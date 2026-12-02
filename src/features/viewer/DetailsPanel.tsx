@@ -20,6 +20,8 @@ interface Props {
   visibleIds: Set<string>
   onShowDetailed: () => void
   onStartSim: () => void
+  /** show a file in the code panel (scrolled to the selected node) */
+  onOpenFile: (path: string) => void
   /** all findings of the static checks (unfiltered) */
   findings: Finding[]
   hideLow: boolean
@@ -64,7 +66,7 @@ function NodeRef({ project, id, onPick, extra }: { project: Project; id: string;
 }
 
 
-function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetailed, findings, hideLow }: Props & { node: InfraNode }) {
+function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetailed, onOpenFile, findings, hideLow }: Props & { node: InfraNode }) {
   const nodeFindings = useMemo(() => findings.filter((f) => f.nodeId === node.id), [findings, node])
   const issueLines = useMemo(() => new Set(nodeFindings.filter((f) => f.file === node.file && f.line && (!hideLow || f.severity !== 'low')).map((f) => f.line!)), [nodeFindings, node, hideLow])
   const usedBy = useUsedBy(project)
@@ -165,9 +167,15 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
       <div className="d-meta">
         <div>
           <span>Defined in</span>
-          <b className="mono">
-            {node.file}:{node.line}
-          </b>
+          {file ? (
+            <button className="d-link mono" onClick={() => onOpenFile(node.file)} title="Open the file at this block">
+              {node.file}:{node.line}
+            </button>
+          ) : (
+            <b className="mono">
+              {node.file}:{node.line}
+            </b>
+          )}
         </div>
         {node.wave !== undefined ? (
           <div>
@@ -276,6 +284,9 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
         <section>
           <h4>
             <FileCode size={14} /> Source <span className="muted mono">{node.file}</span>
+            <button className="btn ghost d-open" onClick={() => onOpenFile(node.file)} title="Show the whole file, with every block linked to the diagram">
+              Open in file
+            </button>
           </h4>
           <CodeView code={snippet} startLine={node.line} lang={project.langOf(node.file)} highlight={issueLines} />
         </section>

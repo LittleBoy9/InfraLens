@@ -86,6 +86,15 @@ Dependency direction is one-way: `core` ← `components`/`lib` ← `features` �
    drives selection, search, simulation (`SimBar`) and `DetailsPanel`.
 6. **`runChecks(project)`** (`core/checks`) → security findings, shown as node
    badges, the Overview "Issues" list and per-node cards (`viewer/Issues.tsx`).
+7. **Code ↔ diagram**: `SourcePanel` (grid row under the canvas in `.ws-body`)
+   shows a whole file. `core/model/sourceMap.ts` `buildLineMap` maps each line to
+   the innermost node defined there (visible nodes win; `implicit` nodes such as
+   Compose env vars / Dockerfile base images never own lines). Hover feeds the
+   same `externalFocus` as sidebar hover; click goes through `pick`. While it is
+   open, selecting a node elsewhere switches it to that node's file. Rows are
+   virtualised at a fixed 20px height (`ROW_H` ↔ `.src-line`) and tokenised
+   lazily, so keep per-row work cheap. Syntax highlighting lives in
+   `components/highlight.ts` (shared with `CodeView`).
 
 Edge direction everywhere: **source = dependency, target = dependent** (A → B
 means B uses A, so A is created first and destroyed last).
