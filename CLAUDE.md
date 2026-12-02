@@ -13,7 +13,9 @@ architecture diagram. Three modes:
 - **Landing** — the marketing/start page with an animated hero demo.
 
 **Nothing leaves the browser; there is no backend.** That is the product pitch —
-treat it as a constraint. No network calls with user data, no analytics on code.
+treat it as a constraint. No network calls with user data, no analytics on code,
+and no third-party requests at all (fonts are self-hosted; `src/styles/fonts.test.ts`
+fails if a stylesheet references a remote URL).
 
 ## Where the detail lives
 
@@ -59,6 +61,7 @@ src/
   lib/files.ts             reading uploads (FileList, drag-drop folders, .zip), skip rules
   samples/                 example projects used by the landing page AND the tests
   styles/base.css          design tokens (dark + light), fonts, buttons/inputs, React Flow theming
+  styles/fonts.css         self-hosted Geist / Geist Mono @font-face (woff2 from @fontsource-variable/*)
   styles/app.css           workspace, sidebar, details, diagram nodes/edges, simulation styles
 public/favicon.svg         monochrome mark, adapts to light/dark tabs
 ```
@@ -96,7 +99,9 @@ opened in the viewer ("Simulate up") through the same `buildProject` path.
   chart colours; status colours always come with a text label).
 - No gradients/glows/purple accents — that was removed as "looks AI-generated".
   Primary button = solid `--accent` with `--accent-contrast` text.
-- Fonts: Geist + Geist Mono (Google Fonts import at top of `base.css`).
+- Fonts: Geist + Geist Mono, self-hosted variable woff2 from `@fontsource-variable/geist(-mono)`,
+  declared in `styles/fonts.css` under the plain family names `'Geist'` / `'Geist Mono'`
+  (imported by `base.css`). Never add a font CDN `@import` — it leaks visitors' IPs.
 - Every theme-dependent colour must be a token; light mode via
   `:root[data-theme='light']`, toggled in `App.tsx` (`localStorage['infralens-theme']`).
 - Respect `prefers-reduced-motion` for any new animation.
