@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
-import { ArrowDown, ArrowRight, Download, Wand2, Eye, Flame, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
+import { ArrowDown, ArrowRight, Wand2, Eye, Flame, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
 import { buildProject, type SourceFile } from '../../core/model/build'
 import { computeView, type ViewMode } from '../../core/model/view'
 import type { DirectionChoice } from '../../core/model/layout'
@@ -10,6 +10,8 @@ import { Sidebar } from './Sidebar'
 import { DetailsPanel } from './DetailsPanel'
 import { SimBar, type SimControl } from './SimBar'
 import { Logo } from '../../components/Logo'
+import { ExportMenu } from './ExportMenu'
+import { runExport, type ExportAction } from './exportDiagram'
 
 interface Props {
   files: SourceFile[]
@@ -131,6 +133,12 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
     return new Set([sidebarHover])
   }, [sidebarHover, visibleIds, query, project])
 
+  const onExport = useCallback(
+    (action: ExportAction) =>
+      diagram.current ? runExport(action, { diagram: diagram.current, view, mode, name }) : Promise.reject(new Error('Nothing to export yet.')),
+    [view, mode, name],
+  )
+
   const ctx = useMemo(
     () => ({ project, mode, selected, sim, searchHits, showAllLabels }),
     [project, mode, selected, sim, searchHits, showAllLabels],
@@ -222,9 +230,7 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Pro
               <Flame size={14} /> {project.verbs.downLabel}
             </button>
           ) : null}
-          <button className="btn icon" onClick={() => diagram.current?.exportPng(`${name.replace(/[^\w.-]+/g, '_')}-${mode}.png`)} title="Export PNG">
-            <Download size={15} />
-          </button>
+          <ExportMenu onExport={onExport} />
           <button className="btn icon" onClick={onTheme} title="Toggle theme">
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
