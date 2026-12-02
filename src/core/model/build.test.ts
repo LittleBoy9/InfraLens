@@ -6,6 +6,7 @@ import { awsSample } from '../../samples/aws'
 import { azureSample } from '../../samples/azure'
 import { gcpSample } from '../../samples/gcp'
 import { dockerSample } from '../../samples/docker'
+import { tfplanSample } from '../../samples/tfplan'
 
 const deps = (p: ReturnType<typeof buildProject>, id: string) => p.nodes.get(id)?.deps.map((d) => d.target) ?? []
 
@@ -83,6 +84,19 @@ describe('Docker Compose + Dockerfile', () => {
     expect(p.nodes.get('service.db')!.wave!).toBeLessThan(p.nodes.get('service.migrate')!.wave!)
     expect(p.nodes.get('service.migrate')!.wave!).toBeLessThan(p.nodes.get('service.api')!.wave!)
     expect(p.nodes.get('service.api')!.wave!).toBeLessThan(p.nodes.get('service.proxy')!.wave!)
+  })
+})
+
+describe('Terraform plan JSON', () => {
+  const p = buildProject(tfplanSample)
+
+  it('reads the sample plan: instances, waves and wording', () => {
+    expect(p.formats).toEqual(['tfplan'])
+    expect(p.errors).toEqual([])
+    expect(p.nodes.size).toBe(23)
+    expect(p.waves.length).toBe(3)
+    expect(p.waves.flat().length).toBe(11)
+    expect(p.verbs.upCmd).toBe('tofu apply plan.out')
   })
 })
 
