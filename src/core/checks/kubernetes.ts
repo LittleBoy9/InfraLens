@@ -143,6 +143,52 @@ const DB_PORTS = new Set([1433, 1521, 3306, 5432, 5984, 6379, 9042, 9200, 11211,
 /** `$(OTHER_VAR)`: Kubernetes' own env reference syntax, never a literal secret */
 const ENV_REF = /\$\([A-Za-z_][A-Za-z0-9_]*\)/
 
+/** namespace an object lives in (as the adapter assigns it) */
+const nsOf = (o: K8sObject) => str(asObj(o.obj.metadata).namespace) ?? 'default'
+
+/** labels on a workload's pods (the pod template's, or a bare Pod's own) */
+function podLabels(w: Workload): Record<string, string> {
+  const meta = w.kind === 'Pod' ? asObj(w.obj.metadata) : asObj(get(w.obj, [...w.podAt.slice(0, -1), 'metadata']))
+  return Object.fromEntries(Object.entries(asObj(meta.labels)).flatMap(([k, v]) => (str(v) !== undefined ? [[k, str(v)!]] : [])))
+}
+
+/** Kubernetes label selector semantics: matchLabels AND every matchExpression; `{}` selects everything */
+export function selectorMatches(selector: unknown, labels: Record<string, string>): boolean {
+  const sel = asObj(selector)
+  for (const [k, v] of Object.entries(asObj(sel.matchLabels))) if (labels[k] !== str(v)) return false
+  for (const e of asList(sel.matchExpressions)) {
+    const ex = asObj(e)
+    const key = str(ex.key)
+    if (!key) return false
+    const values = asList(ex.values).map((v) => str(v))
+    const has = Object.hasOwn(labels, key)
+    switch (str(ex.operator)) {
+      case 'In':
+        if (!has || !values.includes(labels[key])) return false
+        break
+      case 'NotIn':
+        if (has && values.includes(labels[key])) return false
+        break
+      case 'Exists':
+        if (!has) return false
+        break
+      case 'DoesNotExist':
+        if (has) return false
+        break
+      default:
+        return false // unknown operator: treat as not matching (never invents coverage)
+    }
+  }
+  return true
+}
+
+/** does this NetworkPolicy restrict incoming traffic? (policyTypes defaults to Ingress, plus Egress if egress rules exist) */
+const governsIngress = (np: Obj) => {
+  const spec = asObj(np.spec)
+  const types = asList(spec.policyTypes).map((t) => str(t))
+  return types.length ? types.includes('Ingress') : true
+}
+
 export const KUBERNETES_RULES: Rule[] = [
   {
     id: 'k8s-privileged', format: 'kubernetes', severity: 'high', title: 'Privileged container',
@@ -321,5 +367,22 @@ export const KUBERNETES_RULES: Rule[] = [
     check: perObject(['RoleBinding', 'ClusterRoleBinding'], (o) =>
       str(asObj(o.obj.roleRef).name) === 'cluster-admin' ? [{ nodeId: o.nodeId, line: o.line('roleRef', 'name') }] : [],
     ),
+  },
+  {
+    id: 'k8s-no-network-policy', format: 'kubernetes', severity: 'low', title: 'No NetworkPolicy covers these pods',
+    why: 'Kubernetes allows all pod-to-pod traffic by default. No NetworkPolicy in the upload selects these pods for incoming traffic, so any pod in the cluster (including a compromised one in another namespace) can connect to them.',
+    fix: 'Add a default-deny policy for the namespace and allow only the callers that need these pods, e.g.\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: web-allow-ingress }\nspec:\n  podSelector: { matchLabels: { app: web } }\n  policyTypes: [Ingress]\n  ingress:\n    - from:\n        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } }',
+    check: (p) => {
+      const policies = k8sObjects(p).filter((o) => o.kind === 'NetworkPolicy' && governsIngress(o.obj))
+      return workloads(p).flatMap((w) => {
+        // Jobs and CronJobs don't serve traffic; nothing to protect inbound
+        if (w.kind === 'Job' || w.kind === 'CronJob') return []
+        const labels = podLabels(w)
+        const covered = policies.some((np) => nsOf(np) === nsOf(w) && selectorMatches(asObj(np.obj.spec).podSelector, labels))
+        // point at the pod labels: they are what a policy's podSelector has to match
+        const labelsAt = w.kind === 'Pod' ? ['metadata', 'labels'] : [...w.podAt.slice(0, -1), 'metadata', 'labels']
+        return covered ? [] : [{ nodeId: w.nodeId, file: w.file, line: w.line(...labelsAt) }]
+      })
+    },
   },
 ]

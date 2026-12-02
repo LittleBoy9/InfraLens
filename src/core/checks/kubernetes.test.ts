@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildProject } from '../model/build'
 import { runChecks } from './index'
-import { k8sObjects } from './kubernetes'
+import { k8sObjects, selectorMatches } from './kubernetes'
 import { kubernetesSample } from '../../samples/kubernetes'
 
 const run = (yaml: string, ruleId: string) => runChecks(buildProject([{ path: 'k8s/app.yaml', content: yaml }])).filter((f) => f.ruleId === ruleId)
@@ -29,13 +29,15 @@ ${container.replace(/^/gm, '          ')}
 const secure = 'securityContext:\n  runAsNonRoot: true'
 
 describe('Kubernetes sample (each hit is justified in the PR)', () => {
-  it('committed Secret values, no non-root requirement, Postgres without a memory limit', () => {
+  it('committed Secret values, no non-root requirement, Postgres without a memory limit, web/api without a NetworkPolicy', () => {
     expect(runChecks(buildProject(kubernetesSample)).map((f) => `${f.ruleId} ${f.nodeId}`)).toEqual([
       'k8s-secret-in-manifest k8s.shop.Secret.postgres-credentials',
       'k8s-secret-in-manifest k8s.shop.Secret.shop-tls',
+      'k8s-no-network-policy k8s.shop.Deployment.api',
       'k8s-root-user k8s.shop.Deployment.api',
       'k8s-root-user k8s.shop.StatefulSet.postgres',
       'k8s-no-memory-limit k8s.shop.StatefulSet.postgres',
+      'k8s-no-network-policy k8s.shop.Deployment.web',
       'k8s-root-user k8s.shop.Deployment.web',
     ])
   })
@@ -155,5 +157,43 @@ describe('object rules', () => {
       `apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata: { name: b }\nroleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ${role} }\nsubjects:\n  - kind: ServiceAccount\n    name: ci\n    namespace: tools\n`
     expect(run(b('cluster-admin'), 'k8s-cluster-admin-binding')).toMatchObject([{ nodeId: 'k8s.ClusterRoleBinding.b', severity: 'high' }])
     expect(run(b('view'), 'k8s-cluster-admin-binding')).toEqual([])
+  })
+})
+
+describe('k8s-no-network-policy', () => {
+  const np = (sel: string, extra = '', ns = '') =>
+    `---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: np${ns ? `, namespace: ${ns}` : ''} }\nspec:\n  podSelector: ${sel}\n${extra}`
+  const withPolicy = (policy: string) => run(deploy(secure) + policy, 'k8s-no-network-policy')
+  it('flags a workload no policy selects, on its pod labels line', () => {
+    expect(run(deploy(secure), 'k8s-no-network-policy')).toMatchObject([{ nodeId: 'k8s.default.Deployment.app', severity: 'low', line: 10 }])
+  })
+  it('a matching policy, or an empty podSelector (whole namespace), covers it', () => {
+    expect(withPolicy(np('{ matchLabels: { app: app } }'))).toEqual([])
+    expect(withPolicy(np('{}'))).toEqual([])
+    expect(withPolicy(np('{ matchExpressions: [{ key: app, operator: In, values: [app, other] }] }'))).toEqual([])
+  })
+  it('does not count policies for other pods, other namespaces, or egress-only policies', () => {
+    expect(withPolicy(np('{ matchLabels: { app: db } }'))).toHaveLength(1)
+    expect(withPolicy(np('{}', '', 'other'))).toHaveLength(1)
+    expect(withPolicy(np('{}', '  policyTypes: [Egress]\n'))).toHaveLength(1)
+  })
+  it('skips Jobs and CronJobs (they serve no traffic)', () => {
+    const job = 'apiVersion: batch/v1\nkind: Job\nmetadata: { name: j }\nspec:\n  template:\n    spec:\n      containers:\n        - name: j\n          image: busybox:1\n'
+    expect(run(job, 'k8s-no-network-policy')).toEqual([])
+  })
+})
+
+describe('selectorMatches', () => {
+  const labels = { app: 'web', tier: 'front' }
+  it('matchLabels and every matchExpressions operator', () => {
+    expect(selectorMatches({}, labels)).toBe(true)
+    expect(selectorMatches({ matchLabels: { app: 'web' } }, labels)).toBe(true)
+    expect(selectorMatches({ matchLabels: { app: 'api' } }, labels)).toBe(false)
+    expect(selectorMatches({ matchExpressions: [{ key: 'tier', operator: 'NotIn', values: ['back'] }] }, labels)).toBe(true)
+    expect(selectorMatches({ matchExpressions: [{ key: 'tier', operator: 'Exists' }] }, labels)).toBe(true)
+    expect(selectorMatches({ matchExpressions: [{ key: 'tier', operator: 'DoesNotExist' }] }, labels)).toBe(false)
+    expect(selectorMatches({ matchExpressions: [{ key: 'tier', operator: 'Weird' }] }, labels)).toBe(false)
+    // both parts must hold
+    expect(selectorMatches({ matchLabels: { app: 'web' }, matchExpressions: [{ key: 'tier', operator: 'In', values: ['back'] }] }, labels)).toBe(false)
   })
 })
