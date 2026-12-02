@@ -14,6 +14,9 @@ Every format becomes the same graph of `InfraNode`s:
     `config.x`, `env.VAR`, `host` (prefixed `dir/` when several compose dirs).
   - Dockerfile: `<path>#stage.<name>`, `<path>#image.<ref>` (base image),
     `<path>#arg.<NAME>`, `<path>#image` (final image).
+  - Plan JSON (`tfplan`): real instance addresses — `aws_instance.web[0]`,
+    `module.net["a"].aws_subnet.x`, module boxes `module.net["a"]`, root `var.x`, `output.x`.
+    `isTerraformFamily(format)` covers both Terraform formats (labels, "read" badge, glue).
   - Use `nodeLabel(project, id)` / `displayAddr(id)` for anything shown to users.
 - `kind` — `resource | data | module | variable | local | output | provider`.
   The UI keys off kind: resources/modules are cards, variable/local/output/provider
@@ -24,6 +27,9 @@ Every format becomes the same graph of `InfraNode`s:
 - Presentation overrides (all optional): `kindLabel`, `pillLabel`, `easy`
   (force visible in Easy view), `creatable` (override whether it's a build step),
   `containerRank` (nest others inside it), `requiredHint`, `notes[]`, `secret`.
+- `change?: PlannedChange` (`model/change.ts`: action, before → after attrs already
+  masked, reasons) — plan JSON only. `applyAfter?: string[]` replaces `deps` for the
+  build order only (a planned delete waits for its former users).
 - `format` drives wording via `VERBS[format]` (button labels, `tofu apply` vs
   `docker compose up`, "Creating" vs "Starting").
 
@@ -38,7 +44,9 @@ Every format becomes the same graph of `InfraNode`s:
    expanded module (`depends_on = [module.x]`) expands to every creatable node
    inside it — then
    `wave = longest path` (cycle-safe). `waves[i]` = things done in parallel at step i.
-4. `primary` format = most creatable nodes → `project.verbs`.
+   Uses `n.applyAfter ?? n.deps` per node.
+4. `primary` format = most creatable nodes → `project.verbs` (an adapter may return
+   `verbs` to override its format's wording; empty `downLabel` hides the reverse run).
 
 ## Adapters
 
@@ -63,6 +71,21 @@ All return `AdapterResult { nodes, errors, unresolved, providers?, rootDir?, roo
 - `dockerfile.ts` — `parseDockerfile` (continuations, `# escape=`, heredocs).
   Stages link via `FROM <stage>`, `COPY --from`, `RUN --mount=…from=`; stages the
   final image doesn't need are `creatable:false` ("skipped by BuildKit").
+- `tfplan.ts` — `tofu show -json` of a plan (`planned_values` / `resource_changes`) or a
+  state (`values.root_module`). `detectFormat` sniffs `.json` content (`looksLikePlanJson`;
+  `.tf.json` is not this and stays unsupported); `WANTED_FILE` reads `.json` except known
+  config names (`package.json`, `tsconfig*.json` …) and JSON up to 25 MB; non-plan JSON is
+  silently ignored, malformed plan JSON becomes an error. Instances come from planned
+  values + prior state + every resource change (deletes only exist there). Deps:
+  `configuration` expression `references` resolved onto instances in the same module
+  instance (module inputs followed through the call's expressions, `module.x.out`
+  through the output's expression; `x.y` dropped when `x.y[0]` / `x.y.attr` is listed),
+  `depends_on`, plus `prior_state` `depends_on` (covers refs through locals, which plan
+  JSON doesn't export). Masking happens here (`showValue`): sensitive wins over unknown,
+  and plan nodes never show a source snippet (the file holds raw secrets, often on one
+  line). Plan order: only changed instances are creatable; deletes/forgets use
+  `applyAfter` = their users, everything else ignores deps on removed objects. A
+  replacement is one step; create_before_destroy timing isn't modelled.
 
 ### Recipe: add a format (e.g. Kubernetes)
 

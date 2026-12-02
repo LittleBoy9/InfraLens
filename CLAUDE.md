@@ -3,7 +3,7 @@
 Browser-only tool that turns infrastructure code into an interactive, animated
 architecture diagram. Three modes:
 
-- **Viewer** — upload Terraform/OpenTofu, Docker Compose or Dockerfiles (files,
+- **Viewer** — upload Terraform/OpenTofu (HCL or a `show -json` plan/state), Docker Compose or Dockerfiles (files,
   folder or .zip). See an Easy (architecture) or Detailed (full graph) diagram,
   click anything for a plain-English explanation, and replay `tofu apply` /
   `docker compose up` / `docker build` step by step.
