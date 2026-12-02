@@ -1,4 +1,3 @@
-import JSZip from 'jszip'
 import type { SourceFile } from '../core/model/build'
 import { WANTED_FILE } from '../core/adapters/detect'
 
@@ -20,6 +19,8 @@ export function wantZipEntry(path: string, uncompressedSize: number | undefined)
 const utf8 = new TextDecoder('utf-8')
 
 async function fromZip(file: File): Promise<SourceFile[]> {
+  // loaded on demand: most uploads aren't zips, and the landing page shouldn't ship JSZip
+  const { default: JSZip } = await import('jszip')
   const zip = await JSZip.loadAsync(file)
   const out: SourceFile[] = []
   for (const e of Object.values(zip.files)) {
