@@ -7,6 +7,7 @@ Supported today:
 | Format | Files | What you see |
 |---|---|---|
 | **Terraform / OpenTofu** | `.tf`, `.tofu`, `.tfvars` | Resources, modules, variables, outputs; `tofu apply` / `destroy` order |
+| **Terraform / OpenTofu plan** | `tofu show -json plan.out > plan.json` (or `terraform show -json`) | Real values, every `count` / `for_each` instance, the planned action per instance (create / update / replace / delete) with a before → after table, `Plan: X to add, Y to change, Z to destroy`; `tofu apply plan.out` order. `show -json` of a *state* gives a read-only current-state view |
 | **Docker Compose** | `compose.yaml`, `docker-compose*.yml` (+ overrides), `.env` | Services, networks, volumes, secrets, published ports, `depends_on` (incl. health conditions); `docker compose up` / `down` order |
 | **Dockerfile** | `Dockerfile`, `Containerfile`, `*.dockerfile` | Base images → build stages → final image, `COPY --from`, build args, skipped stages; `docker build` order |
 
@@ -47,6 +48,7 @@ npm run build      # static site in dist/ (host anywhere, no server needed)
 | **Detailed view** | The full graph: variables, locals, outputs, providers, data sources, modules, and every reference, labelled with the attribute that creates it (`vpc_id`, `subnet_ids`, …). |
 | **Modules** | Local modules (`source = "./modules/x"`) are expanded into a dashed box with their internals. Module inputs and outputs are wired through. Registry/git modules are shown as a single block. |
 | **Simulate** | Animates the real dependency order (`tofu apply`, `docker compose up`, `docker build` and their reverse). Each step handles everything whose dependencies are ready, in parallel. Play, pause, step, change speed, and turn camera-follow on or off. |
+| **Plan review** | Upload a plan JSON: each block gets a *create* / *update* / *replace* / *delete* badge (always a word; green / amber / red only reinforce it), the overview shows the CLI summary, and the details panel lists changed attributes before → after. Sensitive values are masked, unknown ones read "(known after apply)", attributes that force a replacement are flagged. The simulation applies only the changes: deletes run in reverse dependency order. |
 | **Explain anything** | Click a block for a plain-English description, file & line, apply step, *depends on* / *used by* (with the attribute), blast radius, settings, and syntax-highlighted source. |
 | **Navigate** | Hover to trace neighbours. Selecting highlights the whole upstream and downstream chain. Search, inventory by category, minimap, and Auto / → / ↓ layout. |
 | **Export** | Download the current diagram as PNG. Dark and light themes. |
@@ -63,9 +65,11 @@ src/
 │   │   ├── detect.ts     which reader handles each file (by name and content)
 │   │   ├── terraform.ts  references, local modules, tfvars
 │   │   ├── compose.ts    services, networks, volumes, ports, depends_on, ${VAR} + .env, build: links
-│   │   └── dockerfile.ts stages, base images, COPY --from / RUN --mount, ARGs
+│   │   ├── dockerfile.ts stages, base images, COPY --from / RUN --mount, ARGs
+│   │   └── tfplan.ts     plan / state JSON: instances, planned actions, before → after, masking
 │   └── model/
 │       ├── build.ts      shared node type, merges adapters, computes build steps
+│       ├── change.ts     planned actions, labels and the "Plan: …" summary
 │       ├── catalog.ts    resource types → category, icon, plain-English description
 │       ├── view.ts       Easy (containment, collapsed glue) and Detailed graphs
 │       └── layout.ts     ELK layered layout; Auto picks the direction that fits best
@@ -75,7 +79,7 @@ src/
 │   └── builder/          drag-and-drop Compose builder, generator, validator, load model
 ├── components/           shared UI (Logo, Icon, CodeView, EdgeMarkers)
 ├── lib/files.ts          reading uploads: files, folders, .zip
-├── samples/              example projects (AWS, Azure, GCP, Docker)
+├── samples/              example projects (AWS, Azure, GCP, Docker, a plan JSON)
 └── styles/               design tokens + app-wide styles
 ```
 
