@@ -1,0 +1,268 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ReactFlowProvider } from '@xyflow/react'
+import { ArrowDown, ArrowRight, Download, Wand2, Eye, Flame, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
+import { buildProject, type SourceFile } from '../../core/model/build'
+import { computeView, type ViewMode } from '../../core/model/view'
+import type { Direction, DirectionChoice } from '../../core/model/layout'
+import { Diagram, type DiagramHandle } from './diagram/Diagram'
+import type { SimState, SimStatus } from './diagram/context'
+import { Sidebar } from './Sidebar'
+import { DetailsPanel } from './DetailsPanel'
+import { SimBar, type SimControl } from './SimBar'
+import { Logo } from '../../components/Logo'
+
+interface Props {
+  files: SourceFile[]
+  name: string
+  theme: 'dark' | 'light'
+  onTheme: () => void
+  onReset: () => void
+  /** label for the back button when opened from the builder */
+  backLabel?: string
+}
+
+export function Workspace(props: Props) {
+  return (
+    <ReactFlowProvider>
+      <WorkspaceInner {...props} />
+    </ReactFlowProvider>
+  )
+}
+
+function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel }: Props) {
+  const [root, setRoot] = useState<string | undefined>(undefined)
+  const project = useMemo(() => buildProject(files, root), [files, root])
+  const [mode, setMode] = useState<ViewMode>('easy')
+  const [direction, setDirection] = useState<DirectionChoice>('AUTO')
+  const [usedDir, setUsedDir] = useState<Direction>('RIGHT')
+  const [selected, setSelected] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [sidebarHover, setSidebarHover] = useState<string | null>(null)
+  const [showAllLabels, setShowAllLabels] = useState(false)
+  const [simCtl, setSimCtl] = useState<SimControl | null>(null)
+  const diagram = useRef<DiagramHandle>(null)
+
+  const view = useMemo(() => computeView(project, mode), [project, mode])
+  const visibleIds = useMemo(() => new Set(view.nodes.map((n) => n.id)), [view])
+
+  // ---------- simulation
+  const order = useMemo(() => (simCtl?.kind === 'destroy' ? [...project.waves].reverse() : project.waves), [project, simCtl?.kind])
+
+  const sim: SimState | null = useMemo(() => {
+    if (!simCtl) return null
+    const status = new Map<string, SimStatus>()
+    order.forEach((w, i) => {
+      const s: SimStatus = i < simCtl.step ? 'done' : i === simCtl.step ? 'active' : 'pending'
+      for (const id of w) status.set(id, s)
+    })
+    // expanded modules aggregate their children
+    for (const n of project.nodes.values()) {
+      if (n.kind !== 'module' || !n.expanded) continue
+      const kids = [...project.nodes.values()].filter((k) => k.modulePath.includes(n.id) && status.has(k.id)).map((k) => status.get(k.id)!)
+      if (!kids.length) continue
+      status.set(n.id, kids.every((k) => k === 'done') ? 'done' : kids.some((k) => k !== 'pending') ? 'active' : 'pending')
+    }
+    return { kind: simCtl.kind, status }
+  }, [simCtl, order, project])
+
+  useEffect(() => {
+    if (!simCtl?.playing) return
+    if (simCtl.step >= order.length) {
+      setSimCtl((s) => (s ? { ...s, playing: false } : s))
+      return
+    }
+    const t = setTimeout(() => setSimCtl((s) => (s ? { ...s, step: s.step + 1 } : s)), (simCtl.step < 0 ? 500 : 1500) / simCtl.speed)
+    return () => clearTimeout(t)
+  }, [simCtl, order.length])
+
+  // camera follow
+  useEffect(() => {
+    if (!simCtl?.follow) return
+    if (simCtl.step < 0 || simCtl.step >= order.length) {
+      diagram.current?.fit()
+      return
+    }
+    const ids = order[simCtl.step].filter((id) => visibleIds.has(id))
+    if (ids.length) diagram.current?.focusNodes(ids, { duration: 700 / Math.max(1, simCtl.speed / 1.5), maxZoom: 1 })
+  }, [simCtl?.step, simCtl?.follow, simCtl?.speed, order, visibleIds])
+
+  const startSim = (kind: 'apply' | 'destroy') => {
+    setSelected(null)
+    setSimCtl({ kind, step: -1, playing: true, speed: 1, follow: true })
+  }
+
+  // ---------- search
+  const searchHits = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return null
+    const hits = new Set<string>()
+    for (const n of view.nodes) {
+      if (n.id.toLowerCase().includes(q) || n.node.friendly.toLowerCase().includes(q)) {
+        hits.add(n.id)
+        if (n.parent) hits.add(n.parent)
+      }
+    }
+    return hits
+  }, [query, view])
+
+  const pick = useCallback(
+    (id: string) => {
+      setSelected(id)
+      if (visibleIds.has(id)) diagram.current?.focusNodes([id], { maxZoom: 1.2 })
+    },
+    [visibleIds],
+  )
+
+  const externalFocus = useMemo(() => (sidebarHover && visibleIds.has(sidebarHover) ? new Set([sidebarHover]) : null), [sidebarHover, visibleIds])
+
+  const ctx = useMemo(
+    () => ({ project, mode, direction: usedDir, selected, sim, searchHits, showAllLabels }),
+    [project, mode, usedDir, selected, sim, searchHits, showAllLabels],
+  )
+
+  // keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return
+      if (e.key === 'Escape') {
+        setSelected(null)
+        setSimCtl(null)
+      } else if (e.key === 'e') setMode('easy')
+      else if (e.key === 'd') setMode('detailed')
+      else if (e.key === 'f') diagram.current?.fit()
+      else if (e.key === ' ' && simCtl) {
+        e.preventDefault()
+        setSimCtl((s) => (s ? { ...s, playing: !s.playing } : s))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [simCtl])
+
+  return (
+    <div className="ws">
+      <header className="topbar">
+        <button className="brand" onClick={onReset} title={backLabel ?? 'Upload something else'}>
+          <Logo />
+          <span>InfraLens</span>
+        </button>
+        <div className="topbar-project">
+          <span className="mono">{name}</span>
+          <span className="chip">
+            {project.files.length} file{project.files.length === 1 ? '' : 's'}
+          </span>
+          {project.rootCandidates.length > 1 ? (
+            <select className="input root-select" value={project.rootDir} onChange={(e) => setRoot(e.target.value)} title="Which folder is the root module">
+              {project.rootCandidates.map((c) => (
+                <option key={c} value={c}>
+                  root: {c || '/'}
+                </option>
+              ))}
+            </select>
+          ) : null}
+        </div>
+
+        <div className="topbar-center">
+          <div className="seg">
+            <button className={mode === 'easy' ? 'on' : ''} onClick={() => setMode('easy')} title="Architecture view: resources only, grouped by network (E)">
+              <Eye size={14} /> Easy
+            </button>
+            <button className={mode === 'detailed' ? 'on' : ''} onClick={() => setMode('detailed')} title="Everything: variables, locals, outputs, data sources, every reference (D)">
+              <Layers size={14} /> Detailed
+            </button>
+          </div>
+          <div className="seg">
+            <button className={direction === 'AUTO' ? 'on' : ''} onClick={() => setDirection('AUTO')} title="Pick the layout that fits the screen best">
+              <Wand2 size={14} /> Auto
+            </button>
+            <button className={direction === 'RIGHT' ? 'on' : ''} onClick={() => setDirection('RIGHT')} title="Left to right">
+              <ArrowRight size={14} />
+            </button>
+            <button className={direction === 'DOWN' ? 'on' : ''} onClick={() => setDirection('DOWN')} title="Top to bottom">
+              <ArrowDown size={14} />
+            </button>
+          </div>
+          <button className={`btn ghost ${showAllLabels ? 'on-toggle' : ''}`} onClick={() => setShowAllLabels((v) => !v)} title="Show which attribute each arrow comes from">
+            <Tag size={14} /> Labels
+          </button>
+        </div>
+
+        <div className="topbar-right">
+          <button className="btn primary" onClick={() => startSim('apply')} title={`Animate ${project.verbs.upCmd} step by step`}>
+            <Hammer size={14} /> {project.verbs.upLabel}
+          </button>
+          <button className="btn" onClick={() => startSim('destroy')} title={`Animate ${project.verbs.downCmd} step by step`}>
+            <Flame size={14} /> {project.verbs.downLabel}
+          </button>
+          <button className="btn icon" onClick={() => diagram.current?.exportPng(`${name.replace(/[^\w.-]+/g, '_')}-${mode}.png`)} title="Export PNG">
+            <Download size={15} />
+          </button>
+          <button className="btn icon" onClick={onTheme} title="Toggle theme">
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
+          <button className="btn icon" onClick={onReset} title={backLabel ?? 'Upload other files'}>
+            <Upload size={15} />
+          </button>
+        </div>
+      </header>
+
+      <div className="ws-body">
+        <Sidebar
+          project={project}
+          query={query}
+          onQuery={setQuery}
+          onSubmitSearch={() => {
+            if (searchHits?.size) {
+              const first = view.nodes.find((n) => searchHits.has(n.id) && !n.isContainer) ?? view.nodes.find((n) => searchHits.has(n.id))
+              if (first) pick(first.id)
+            }
+          }}
+          selected={selected}
+          onPick={pick}
+          onHover={setSidebarHover}
+          visibleIds={visibleIds}
+        />
+        <main className="canvas">
+          {view.nodes.length === 0 ? (
+            <div className="canvas-empty">
+              <p>No resources found in the uploaded files.</p>
+              {project.errors.length ? <p className="muted">{project.errors.length} parse errors. See the overview panel.</p> : null}
+            </div>
+          ) : (
+            <Diagram ref={diagram} view={view} ctx={ctx} direction={direction} onDirection={setUsedDir} theme={theme} onSelect={setSelected} externalFocus={externalFocus} />
+          )}
+          <div className="canvas-hint">
+            {mode === 'easy' ? (
+              <>
+                <b>Easy view</b>: {view.nodes.length} blocks. Variables, lookups &amp; glue resources are hidden ({view.hiddenCount}).
+              </>
+            ) : (
+              <>
+                <b>Detailed view</b>: all {view.nodes.length} blocks and {view.edges.length} references.
+              </>
+            )}
+          </div>
+          {simCtl ? (
+            <SimBar
+              project={project}
+              order={order}
+              sim={simCtl}
+              onChange={(c) => setSimCtl((s) => (s ? { ...s, ...c } : s))}
+              onClose={() => setSimCtl(null)}
+              onPick={pick}
+            />
+          ) : null}
+        </main>
+        <DetailsPanel
+          project={project}
+          selected={selected}
+          onPick={pick}
+          onClose={() => setSelected(null)}
+          visibleIds={visibleIds}
+          onShowDetailed={() => setMode('detailed')}
+          onStartSim={() => startSim('apply')}
+        />
+      </div>
+    </div>
+  )
+}

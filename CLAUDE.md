@@ -1,0 +1,163 @@
+# InfraLens
+
+Browser-only tool that turns infrastructure code into an interactive, animated
+architecture diagram. Three modes:
+
+- **Viewer** — upload Terraform/OpenTofu, Docker Compose or Dockerfiles (files,
+  folder or .zip). See an Easy (architecture) or Detailed (full graph) diagram,
+  click anything for a plain-English explanation, and replay `tofu apply` /
+  `docker compose up` / `docker build` step by step.
+- **Builder** — drag-and-drop a Docker Compose stack; it generates a validated
+  `compose.yaml`, `.env`, NGINX config and starter Dockerfiles, and runs a
+  *simulated* load/throughput test (queueing model) to find bottlenecks.
+- **Landing** — the marketing/start page with an animated hero demo.
+
+**Nothing leaves the browser; there is no backend.** That is the product pitch —
+treat it as a constraint. No network calls with user data, no analytics on code.
+
+## Where the detail lives
+
+Nested `CLAUDE.md` files load when you work in that directory:
+
+| File | Covers |
+|---|---|
+| `src/core/CLAUDE.md` | the format engine: graph model, adapters (Terraform / Compose / Dockerfile), how to add a format, catalog, views, ELK layout |
+| `src/features/builder/CLAUDE.md` | builder design model, file generation, validation rules, load model maths, canvas performance rules, recipes |
+| `README.md` | human-facing overview and feature list |
+
+## Commands
+
+```bash
+npm run dev         # http://localhost:5173
+npm test            # Vitest unit tests (colocated *.test.ts)
+npm run check       # tsc + oxlint + tests + production build — run before calling work done
+npm run build       # static build to dist/
+npm run preview     # serve dist/
+```
+
+Verification = `npm run check` **and** a look in the browser. Open the four
+examples on the landing page (Compose app, AWS, Azure, GCP) and the builder's
+"Web app starter"; the console must stay clean.
+
+## Stack
+
+React 19 · TypeScript 7 (tsgo) · Vite 8 · `@xyflow/react` **13** · elkjs ·
+`yaml` · lucide-react **1.x** · JSZip · html-to-image · Vitest 5 · oxlint.
+No Tailwind, no CSS-in-JS: plain CSS files with design tokens.
+
+## Layout
+
+```
+src/
+  main.tsx, App.tsx        screen switch: landing | viewer (Workspace) | builder
+  core/                    pure TS, NO React — parser, adapters, graph model, layout (see src/core/CLAUDE.md)
+  features/
+    landing/               Landing.tsx, HeroDemo.tsx (animated code→diagram demo), landing.css
+    viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, diagram/ (React Flow canvas)
+    builder/               Builder, templates, design/generate, validate, loadModel, charts (see its CLAUDE.md)
+  components/              shared UI only: Logo, Icon (lucide map), CodeView (HCL/YAML/Dockerfile highlight), EdgeMarkers
+  lib/files.ts             reading uploads (FileList, drag-drop folders, .zip), skip rules
+  samples/                 example projects used by the landing page AND the tests
+  styles/base.css          design tokens (dark + light), fonts, buttons/inputs, React Flow theming
+  styles/app.css           workspace, sidebar, details, diagram nodes/edges, simulation styles
+public/favicon.svg         monochrome mark, adapts to light/dark tabs
+```
+
+Dependency direction is one-way: `core` ← `components`/`lib` ← `features` ← `App`.
+`core` never imports React or a feature; features never import each other
+(shared pieces go to `components/`). Keep it that way.
+
+## How the app fits together
+
+1. **Upload** → `lib/files.ts` → `SourceFile[]` (`{ path, content }`).
+2. **`buildProject(files)`** (`core/model/build.ts`) detects each file's format,
+   runs the adapters, merges their `InfraNode`s, links formats (Compose
+   `build:` → Dockerfile final image) and computes **waves** (build steps).
+3. **`computeView(project, 'easy' | 'detailed')`** → visible nodes, containers, edges.
+4. **`layoutBest(view, 'AUTO' | 'RIGHT' | 'DOWN')`** → ELK positions.
+5. `features/viewer/diagram/Diagram.tsx` renders with React Flow; `Workspace`
+   drives selection, search, simulation (`SimBar`) and `DetailsPanel`.
+
+Edge direction everywhere: **source = dependency, target = dependent** (A → B
+means B uses A, so A is created first and destroyed last).
+
+The builder is separate: its `Design` → `generate()` → real files → can be
+opened in the viewer ("Simulate up") through the same `buildProject` path.
+
+## Design system (hard rule)
+
+- **Monochrome UI**: black / grays / white (light theme mirrors it). Tokens in
+  `styles/base.css`: `--bg --panel --panel-2/3 --border(-strong) --text --text-2/3
+  --accent --accent-contrast --accent-soft`. Category colours `--c-*` are all
+  neutral on purpose — icons carry the meaning.
+- **Colour only for meaning**: `--ok --warn --danger` (sim done, overload,
+  errors), code syntax highlighting, and load-test charts (`--series-1/2`,
+  `--status-*` in `builder.css`, validated reference palette — don't invent new
+  chart colours; status colours always come with a text label).
+- No gradients/glows/purple accents — that was removed as "looks AI-generated".
+  Primary button = solid `--accent` with `--accent-contrast` text.
+- Fonts: Geist + Geist Mono (Google Fonts import at top of `base.css`).
+- Every theme-dependent colour must be a token; light mode via
+  `:root[data-theme='light']`, toggled in `App.tsx` (`localStorage['infralens-theme']`).
+- Respect `prefers-reduced-motion` for any new animation.
+
+## Library gotchas (learned the hard way)
+
+**@xyflow/react v13** (newer than most examples online):
+- No `applyNodeChanges`: `onNodesChange` receives a `NodeChangeset` — use
+  `changes.applyTo(nodes)`; it is iterable (`for (const c of changes)`), position
+  changes carry `dragging`.
+- No `colorMode` prop — use `forceColorMode={theme}`.
+- Keep the React Flow attribution visible (MIT, they ask non-Pro users to); it sits
+  `top-right` at low opacity.
+- `fitView()` right after setting nodes fits unmeasured nodes. The viewer fits
+  from ELK's known bounds with `getViewportForBounds` + `setViewport` instead.
+- SVG presentation attributes can't take `var(--x)`; use `style={{ fill: ... }}`.
+  Arrow markers are shared `<marker>`s in `components/EdgeMarkers.tsx` with
+  `markerUnits="userSpaceOnUse"` (otherwise they scale with stroke width).
+- Edge/node z-index uses the default `zIndexMode` (auto); container nodes get
+  negative zIndex so edges draw above them.
+
+**lucide-react 1.x**: icons are mapped by name in `components/Icon.tsx` — add new
+names to `MAP`. Brand icons (GitHub etc.) don't exist.
+
+**TypeScript 7 config**: `erasableSyntaxOnly` (no enums, no parameter
+properties, no namespaces) and `verbatimModuleSyntax` (use `import type`).
+
+**oxlint**: any function named `use…` is treated as a React hook — don't name
+plain helpers `useX`.
+
+**ELK**: hierarchical layout needs `elk.hierarchyHandling: INCLUDE_CHILDREN`
+and each edge placed in its lowest common ancestor container (done in
+`layout.ts`); `MULTI_EDGE` wrapping was tried and made diagrams worse.
+
+## Performance rules
+
+- Viewer: `Diagram` keeps nodes in `useNodesState`; layout runs only when the
+  view or direction changes.
+- Builder canvas: see `src/features/builder/CLAUDE.md` — positions live in the
+  memoised `Canvas`, are committed on drag stop, and generation/validation are
+  keyed on content (not positions). Breaking this made dragging visibly jerky.
+- Landing `HeroDemo` pauses its RAF loop when off-screen.
+
+## Testing notes
+
+- Unit tests are colocated (`*.test.ts`), run with `npm test`. Sample projects
+  in `src/samples/` double as fixtures; their expected counts/waves are asserted
+  in `core/model/build.test.ts` — update both together.
+- Load-model expectations (starter design saturates at exactly 1600 req/s,
+  bottleneck `api`) are pinned in `features/builder/builder.test.ts`.
+- Browser automation: synthetic mouse events must target an element (dispatch
+  `mouseup` on the node, not `window`), otherwise React Flow's drag-end throws.
+  The devtools "drag" helper uses HTML5 DnD, which React Flow ignores.
+
+## Known limitations / roadmap
+
+- Expressions aren't evaluated (`count = var.n` → "×N"); `.tf.json` unsupported.
+- Compose `include:` / `extends.file`, Kubernetes, Helm, CloudFormation, GitHub
+  Actions — not yet (adapters planned; landing page lists them as "coming soon").
+- Load testing is a model, not a measurement. Planned: a local helper that runs
+  the generated stack with Docker + k6 and feeds real numbers into the same charts.
+- Production bundle is > 500 kB (ELK is large) — candidates: lazy-load the
+  viewer/builder (`React.lazy`) so the landing page ships less.
+- Builder only targets Docker Compose; Terraform-for-AWS builder is a possible next step.

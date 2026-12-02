@@ -1,0 +1,325 @@
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap');
+
+/* Monochrome system: black / grays / white. Colour is reserved for meaning
+   (success, warning, errors, overload) and for code & charts. */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #000000;
+  --bg-grid: #1a1a1a;
+  --panel: #0a0a0a;
+  --panel-2: #111111;
+  --panel-3: #1a1a1a;
+  --border: #1f1f1f;
+  --border-strong: #2e2e2e;
+  --text: #ededed;
+  --text-2: #a1a1a1;
+  --text-3: #6e6e6e;
+  --accent: #ededed;
+  --accent-2: #a1a1a1;
+  --accent-contrast: #000000;
+  --accent-soft: rgba(255, 255, 255, 0.07);
+  --ok: #3ecf8e;
+  --ok-soft: rgba(62, 207, 142, 0.1);
+  --warn: #f5a524;
+  --danger: #f2555a;
+  --danger-soft: rgba(242, 85, 90, 0.1);
+  --edge: #3a3a3a;
+  --edge-hl: #ededed;
+  --card: #0a0a0a;
+  --container-bg: rgba(255, 255, 255, 0.015);
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+
+  /* categories are all neutral: icons carry the meaning */
+  --c-network: #a1a1a1;
+  --c-lb: #a1a1a1;
+  --c-compute: #a1a1a1;
+  --c-container: #a1a1a1;
+  --c-serverless: #a1a1a1;
+  --c-storage: #a1a1a1;
+  --c-database: #a1a1a1;
+  --c-security: #a1a1a1;
+  --c-identity: #a1a1a1;
+  --c-messaging: #a1a1a1;
+  --c-monitoring: #a1a1a1;
+  --c-dns: #a1a1a1;
+  --c-analytics: #a1a1a1;
+  --c-utility: #8a8a8a;
+  --c-other: #8a8a8a;
+  --c-variable: #8a8a8a;
+  --c-local: #8a8a8a;
+  --c-output: #8a8a8a;
+  --c-provider: #8a8a8a;
+  --c-module: #a1a1a1;
+  --c-data: #8a8a8a;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-grid: #e6e6e6;
+  --panel: #ffffff;
+  --panel-2: #fafafa;
+  --panel-3: #f0f0f0;
+  --border: #ebebeb;
+  --border-strong: #d6d6d6;
+  --text: #0a0a0a;
+  --text-2: #525252;
+  --text-3: #8f8f8f;
+  --accent: #0a0a0a;
+  --accent-2: #525252;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgba(0, 0, 0, 0.05);
+  --ok: #18794e;
+  --ok-soft: rgba(24, 121, 78, 0.08);
+  --warn: #ad5700;
+  --danger: #d92d20;
+  --danger-soft: rgba(217, 45, 32, 0.07);
+  --edge: #c7c7c7;
+  --edge-hl: #0a0a0a;
+  --card: #ffffff;
+  --container-bg: rgba(0, 0, 0, 0.012);
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.08);
+
+  --c-network: #525252;
+  --c-lb: #525252;
+  --c-compute: #525252;
+  --c-container: #525252;
+  --c-serverless: #525252;
+  --c-storage: #525252;
+  --c-database: #525252;
+  --c-security: #525252;
+  --c-identity: #525252;
+  --c-messaging: #525252;
+  --c-monitoring: #525252;
+  --c-dns: #525252;
+  --c-analytics: #525252;
+  --c-utility: #737373;
+  --c-other: #737373;
+  --c-variable: #737373;
+  --c-local: #737373;
+  --c-output: #737373;
+  --c-provider: #737373;
+  --c-module: #525252;
+  --c-data: #737373;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: Geist, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.005em;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+code,
+.mono {
+  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------------- generic controls */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+.btn:hover {
+  background: var(--panel-3);
+  border-color: var(--border-strong);
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+.btn.primary:hover {
+  background: var(--accent);
+  opacity: 0.88;
+}
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+.btn.ghost:hover {
+  background: var(--panel-3);
+}
+.btn.icon {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+.seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-weight: 500;
+}
+.seg button.on {
+  background: var(--panel-3);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border-strong) inset;
+}
+
+.input {
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 0 10px;
+  font: inherit;
+  outline: none;
+}
+.input:focus {
+  border-color: var(--text-3);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--panel-3);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.kbd {
+  font-family: 'Geist Mono', monospace;
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-3);
+}
+
+/* React Flow theming */
+.react-flow {
+  --xy-background-color: var(--bg);
+  --xy-node-border-radius: 12px;
+  --xy-controls-button-background-color: var(--panel-2);
+  --xy-controls-button-background-color-hover: var(--panel-3);
+  --xy-controls-button-color: var(--text-2);
+  --xy-controls-button-border-color: var(--border);
+  --xy-minimap-background-color: var(--panel);
+  --xy-minimap-mask-background-color: rgba(10, 13, 20, 0.6);
+  --xy-edge-label-background-color: var(--panel);
+}
+:root[data-theme='light'] .react-flow {
+  --xy-minimap-mask-background-color: rgba(240, 242, 248, 0.7);
+}
+.react-flow__controls {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.react-flow__minimap {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.react-flow__attribution {
+  background: transparent;
+  opacity: 0.5;
+}
+.react-flow__attribution a {
+  color: var(--text-3);
+}
+.react-flow__node {
+  font-family: inherit;
+}
+.react-flow__handle {
+  opacity: 0;
+  width: 6px;
+  height: 6px;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  pointer-events: none;
+}
+
+/* brand (logo + wordmark), used in every top bar */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 650;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--text);
+}
+.brand .logo-mark {
+  flex: none;
+}

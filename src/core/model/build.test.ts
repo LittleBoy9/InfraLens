@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest'
+import { buildProject, isCreatable } from './build'
+import { computeView } from './view'
+import { layoutView } from './layout'
+import { awsSample } from '../../samples/aws'
+import { azureSample } from '../../samples/azure'
+import { gcpSample } from '../../samples/gcp'
+import { dockerSample } from '../../samples/docker'
+
+const deps = (p: ReturnType<typeof buildProject>, id: string) => p.nodes.get(id)?.deps.map((d) => d.target) ?? []
+
+describe('Terraform', () => {
+  const aws = buildProject(awsSample)
+
+  it('parses the AWS sample without errors or dangling references', () => {
+    expect(aws.formats).toEqual(['terraform'])
+    expect(aws.errors).toEqual([])
+    expect(aws.unresolved).toEqual([])
+    expect(aws.nodes.size).toBe(45)
+  })
+
+  it('resolves resource, var, local and data references', () => {
+    expect(deps(aws, 'aws_subnet.public')).toEqual(expect.arrayContaining(['aws_vpc.main', 'var.vpc_cidr', 'local.azs']))
+    expect(deps(aws, 'local.azs')).toContain('data.aws_availability_zones.available')
+    expect(aws.nodes.get('aws_nat_gateway.nat')?.deps.find((d) => d.target === 'aws_internet_gateway.igw')?.explicit).toBe(true)
+  })
+
+  it('orders the apply in dependency waves', () => {
+    expect(aws.waves.length).toBe(8)
+    expect(aws.nodes.get('aws_vpc.main')?.wave).toBe(0)
+    expect(aws.nodes.get('aws_cloudwatch_metric_alarm.high_cpu')?.wave).toBe(7)
+    expect(aws.verbs.upCmd).toBe('tofu apply')
+  })
+
+  it('reads tfvars into variable values', () => {
+    expect(aws.nodes.get('var.instance_type')?.value).toBe('"t3.medium"')
+    expect(aws.nodes.get('var.db_password')?.requiredHint).toBeTruthy()
+  })
+
+  it('expands local modules and wires their inputs and outputs', () => {
+    const gcp = buildProject(gcpSample)
+    expect(gcp.nodes.get('module.storage')?.expanded).toBe(true)
+    expect(gcp.nodes.get('module.network')?.expanded).toBe(false)
+    expect(deps(gcp, 'module.storage.var.name')).toContain('var.project_id')
+    expect(deps(gcp, 'google_pubsub_subscription.archiver')).toContain('module.storage.output.bucket_name')
+    expect(gcp.waves.length).toBe(4)
+  })
+
+  it('handles the Azure sample', () => {
+    const az = buildProject(azureSample)
+    expect(az.errors).toEqual([])
+    expect(az.nodes.size).toBe(21)
+  })
+})
+
+describe('Docker Compose + Dockerfile', () => {
+  const p = buildProject(dockerSample)
+
+  it('detects both formats and links them', () => {
+    expect(p.formats).toEqual(['dockerfile', 'compose'])
+    expect(p.primary).toBe('compose')
+    expect(p.errors).toEqual([])
+    expect(p.unresolved).toEqual([])
+    expect(deps(p, 'service.api')).toContain('api/Dockerfile#image')
+  })
+
+  it('models stages, base images and skipped stages', () => {
+    expect(deps(p, 'api/Dockerfile#stage.runtime')).toEqual(expect.arrayContaining(['api/Dockerfile#stage.build']))
+    expect(p.nodes.get('api/Dockerfile#stage.test')?.creatable).toBe(false)
+    expect(p.nodes.get('api/Dockerfile#image.node:${NODE_VERSION}-alpine')?.name).toBe('node:20-alpine')
+  })
+
+  it('reads .env values, health conditions, profiles and published ports', () => {
+    expect(p.nodes.get('env.JWT_SECRET')?.valueFrom).toBe('.env')
+    expect(p.nodes.get('env.LOG_LEVEL')?.value).toBe('info')
+    expect(p.nodes.get('service.api')?.deps.find((d) => d.target === 'service.db')?.via).toBe('depends_on (healthy)')
+    expect(isCreatable(p.nodes.get('service.prometheus')!)).toBe(false)
+    expect(deps(p, 'service.proxy')).toContain('host')
+  })
+
+  it('starts things in docker compose up order', () => {
+    expect(p.waves.length).toBe(7)
+    expect(p.nodes.get('service.db')!.wave!).toBeLessThan(p.nodes.get('service.migrate')!.wave!)
+    expect(p.nodes.get('service.migrate')!.wave!).toBeLessThan(p.nodes.get('service.api')!.wave!)
+    expect(p.nodes.get('service.api')!.wave!).toBeLessThan(p.nodes.get('service.proxy')!.wave!)
+  })
+})
+
+describe('views and layout', () => {
+  const aws = buildProject(awsSample)
+
+  it('Easy view nests resources and hides glue', () => {
+    const v = computeView(aws, 'easy')
+    expect(v.nodes.length).toBe(27)
+    const byId = new Map(v.nodes.map((n) => [n.id, n]))
+    expect(byId.get('aws_vpc.main')?.isContainer).toBe(true)
+    expect(byId.get('aws_subnet.public')?.parent).toBe('aws_vpc.main')
+    expect(byId.has('aws_route_table_association.public')).toBe(false)
+  })
+
+  it('Detailed view shows everything', () => {
+    const v = computeView(aws, 'detailed')
+    expect(v.nodes.length).toBe(45)
+    expect(v.edges.length).toBe(76)
+  })
+
+  it('lays out every visible node', async () => {
+    const v = computeView(aws, 'easy')
+    const res = await layoutView(v, 'RIGHT')
+    expect(res.positions.size).toBe(v.nodes.length)
+    expect(res.width).toBeGreaterThan(0)
+  })
+})

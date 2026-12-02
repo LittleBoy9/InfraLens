@@ -1,0 +1,90 @@
+# InfraLens
+
+Upload infrastructure code and get an interactive, animated diagram that shows what gets built, how the pieces connect, and the order it all happens in.
+
+Supported today:
+
+| Format | Files | What you see |
+|---|---|---|
+| **Terraform / OpenTofu** | `.tf`, `.tofu`, `.tfvars` | Resources, modules, variables, outputs; `tofu apply` / `destroy` order |
+| **Docker Compose** | `compose.yaml`, `docker-compose*.yml` (+ overrides), `.env` | Services, networks, volumes, secrets, published ports, `depends_on` (incl. health conditions); `docker compose up` / `down` order |
+| **Dockerfile** | `Dockerfile`, `Containerfile`, `*.dockerfile` | Base images → build stages → final image, `COPY --from`, build args, skipped stages; `docker build` order |
+
+Formats are detected automatically and linked together, e.g. a Compose service with `build: ./api` connects to the stages of `api/Dockerfile`.
+
+Everything runs in the browser. Your files are never sent to a server.
+
+## Builder: design a stack from scratch
+
+Click **Build from scratch** on the start page:
+
+1. **Drag & drop** components (NGINX proxy, Node/Python/Go APIs, workers, PostgreSQL, MySQL, MongoDB, Redis, MinIO, RabbitMQ, NATS, Prometheus, Grafana) and connect them (drag from a card's right edge to the service it uses).
+2. **Generated files** update live: `compose.yaml`, a `.env` with random passwords, an NGINX config that routes to connected apps, and starter Dockerfiles. Copy them, or download everything as a `.zip` and run `docker compose up -d`.
+3. **Validate**: instant checks for port clashes, replicas on published ports, dependency cycles, "wait until healthy" without a health check, databases without volumes, unpinned images, exposed databases, inline secrets, and more. Click a problem to jump to the component.
+4. **Simulate up** opens the design in the viewer with the animated `docker compose up` order.
+5. **Load test** (simulated): choose an entry point, a pattern (constant / ramp / spike / steps), peak req/s and a p95 target. A queueing model (M/M/c per service) estimates throughput, p95 latency, errors and per-service utilisation over time, animated on the canvas. **Find max throughput** computes the highest sustainable rate and the bottleneck, then ramps past it. Recommendations say what to scale or change.
+
+Load-test numbers are estimates from each component's *Performance* settings (requests/second per replica and own latency), not measurements of real containers. Calibrate those numbers with your own app for realistic results.
+
+The design is saved in your browser (localStorage) between visits.
+
+## Run it
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm test           # unit tests (Vitest)
+npm run check      # typecheck + lint + tests + production build
+npm run build      # static site in dist/ (host anywhere, no server needed)
+```
+
+## Features
+
+| | |
+|---|---|
+| **Upload** | Drag & drop files, a whole folder, a `.zip` of the repo, or paste code. `.terraform/`, `.git/` and `node_modules/` are skipped. |
+| **Easy view** | Architecture diagram for everyone. Resources are nested in their VPC, subnet, resource group or namespace. Variables, lookups and "glue" resources (route-table associations, policy attachments, …) are hidden or turned into dotted edges. |
+| **Detailed view** | The full graph: variables, locals, outputs, providers, data sources, modules, and every reference, labelled with the attribute that creates it (`vpc_id`, `subnet_ids`, …). |
+| **Modules** | Local modules (`source = "./modules/x"`) are expanded into a dashed box with their internals. Module inputs and outputs are wired through. Registry/git modules are shown as a single block. |
+| **Simulate** | Animates the real dependency order (`tofu apply`, `docker compose up`, `docker build` and their reverse). Each step handles everything whose dependencies are ready, in parallel. Play, pause, step, change speed, and turn camera-follow on or off. |
+| **Explain anything** | Click a block for a plain-English description, file & line, apply step, *depends on* / *used by* (with the attribute), blast radius, settings, and syntax-highlighted source. |
+| **Navigate** | Hover to trace neighbours. Selecting highlights the whole upstream and downstream chain. Search, inventory by category, minimap, and Auto / → / ↓ layout. |
+| **Export** | Download the current diagram as PNG. Dark and light themes. |
+
+Keyboard: `E` easy view · `D` detailed view · `F` fit · `Space` play/pause simulation · `Esc` clear.
+
+## How it works
+
+```
+src/
+├── core/                 pure TypeScript, no React: parsing, graph model, layout
+│   ├── parser/hcl.ts     tolerant HCL parser (blocks, attributes, heredocs, ${} templates, error recovery)
+│   ├── adapters/         one reader per format → the same graph of nodes + dependencies
+│   │   ├── detect.ts     which reader handles each file (by name and content)
+│   │   ├── terraform.ts  references, local modules, tfvars
+│   │   ├── compose.ts    services, networks, volumes, ports, depends_on, ${VAR} + .env, build: links
+│   │   └── dockerfile.ts stages, base images, COPY --from / RUN --mount, ARGs
+│   └── model/
+│       ├── build.ts      shared node type, merges adapters, computes build steps
+│       ├── catalog.ts    resource types → category, icon, plain-English description
+│       ├── view.ts       Easy (containment, collapsed glue) and Detailed graphs
+│       └── layout.ts     ELK layered layout; Auto picks the direction that fits best
+├── features/
+│   ├── landing/          start page (animated hero demo, upload, examples)
+│   ├── viewer/           diagram workspace: canvas, sidebar, details panel, simulation bar
+│   └── builder/          drag-and-drop Compose builder, generator, validator, load model
+├── components/           shared UI (Logo, Icon, CodeView, EdgeMarkers)
+├── lib/files.ts          reading uploads: files, folders, .zip
+├── samples/              example projects (AWS, Azure, GCP, Docker)
+└── styles/               design tokens + app-wide styles
+```
+
+An arrow **A → B** means *B uses a value from A*, so A is created first (and destroyed last).
+
+## Limitations
+
+- Expressions are not evaluated. `count = var.n` shows as `×N`, not as N separate copies.
+- `.tf.json` files are not parsed yet.
+- Compose `include:` / `extends.file`, and Helm/Kustomize/Kubernetes YAML, are not supported yet.
+- Secret-looking values (passwords, tokens) are masked in the details panel, but they are still in the source view.
+- Remote modules (registry/git) aren't downloaded, so they appear as one block.

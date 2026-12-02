@@ -1,0 +1,150 @@
+import { memo } from 'react'
+import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
+import { Check, Loader2, X } from 'lucide-react'
+import { Icon } from '../../../components/Icon'
+import { CATEGORIES } from '../../../core/model/catalog'
+import type { InfraNode } from '../../../core/model/build'
+import { useDiagram, type SimStatus } from './context'
+
+export type TfNodeData = { tf: InfraNode; isContainer: boolean }
+export type TfFlowNode = Node<TfNodeData, 'tf' | 'container'>
+
+export function kindColor(n: InfraNode): string {
+  switch (n.kind) {
+    case 'variable':
+      return 'var(--c-variable)'
+    case 'local':
+      return 'var(--c-local)'
+    case 'output':
+      return 'var(--c-output)'
+    case 'provider':
+      return 'var(--c-provider)'
+    case 'module':
+      return 'var(--c-module)'
+    case 'data':
+      return 'var(--c-data)'
+    default:
+      return CATEGORIES[n.category].color
+  }
+}
+
+function countBadge(n: InfraNode) {
+  if (n.count) {
+    const lit = /^\d+$/.test(n.count.trim()) ? n.count.trim() : 'N'
+    return <span className="nbadge" title={`count = ${n.count}`}>×{lit}</span>
+  }
+  if (n.forEach) return <span className="nbadge" title={`for_each = ${n.forEach}`}>for_each</span>
+  return null
+}
+
+function StatusMark({ s, kind }: { s?: SimStatus; kind: 'apply' | 'destroy' }) {
+  if (!s || s === 'pending') return null
+  if (s === 'active')
+    return (
+      <span className={`nstatus active ${kind}`}>
+        <Loader2 size={12} className="spin" />
+      </span>
+    )
+  return <span className={`nstatus done ${kind}`}>{kind === 'apply' ? <Check size={12} strokeWidth={3} /> : <X size={12} strokeWidth={3} />}</span>
+}
+
+function useNodeState(id: string) {
+  const { selected, focus, sim, searchHits } = useDiagram()
+  const s = sim?.status.get(id)
+  const cls = [
+    selected === id ? 'is-selected' : '',
+    focus && !focus.has(id) ? 'is-dim' : '',
+    focus?.has(id) && selected !== id ? 'is-related' : '',
+    searchHits && !searchHits.has(id) ? 'is-dim' : '',
+    searchHits?.has(id) ? 'is-hit' : '',
+    sim ? `sim-${sim.kind} sim-${s ?? 'none'}` : '',
+  ]
+  return { cls: cls.filter(Boolean).join(' '), status: s, simKind: sim?.kind ?? 'apply' }
+}
+
+function Handles() {
+  const { direction } = useDiagram()
+  const horiz = direction === 'RIGHT'
+  return (
+    <>
+      <Handle type="target" position={horiz ? Position.Left : Position.Top} isConnectable={false} />
+      <Handle type="source" position={horiz ? Position.Right : Position.Bottom} isConnectable={false} />
+    </>
+  )
+}
+
+export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<TfFlowNode>) {
+  const n = data.tf
+  const { mode } = useDiagram()
+  const { cls, status, simKind } = useNodeState(id)
+  const color = kindColor(n)
+  const small = n.kind === 'variable' || n.kind === 'local' || n.kind === 'output' || n.kind === 'provider'
+
+  if (small) {
+    const label = n.pillLabel ?? (n.kind === 'variable' ? 'var' : n.kind === 'local' ? 'local' : n.kind === 'output' ? 'output' : 'provider')
+    return (
+      <div className={`tnode small kind-${n.kind} ${cls}`} style={{ '--nc': color } as React.CSSProperties}>
+        <Handles />
+        <span className="small-icon">
+          <Icon name={n.icon} size={14} />
+        </span>
+        <div className="tnode-text">
+          <div className="small-kind">{label}</div>
+          <div className="tnode-name mono" title={n.name}>
+            {n.name}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className={`tnode kind-${n.kind} ${cls}`} style={{ '--nc': color } as React.CSSProperties}>
+      <Handles />
+      <div className="tnode-icon">
+        <Icon name={n.icon} size={18} />
+      </div>
+      <div className="tnode-text">
+        <div className="tnode-title">
+          <span className="tnode-name" title={n.name}>
+            {n.name}
+          </span>
+          {countBadge(n)}
+          {n.kind === 'data' ? <span className="nbadge data">{n.format === 'terraform' ? 'read' : 'pull'}</span> : null}
+        </div>
+        <div className="tnode-type" title={n.type}>
+          {mode === 'easy' ? (n.kind === 'module' ? `module · ${shortSrc(n.source)}` : n.friendly) : n.kind === 'module' ? shortSrc(n.source) : n.type}
+        </div>
+      </div>
+      <StatusMark s={status} kind={simKind} />
+    </div>
+  )
+})
+
+function shortSrc(s?: string) {
+  if (!s) return 'module'
+  return s.length > 34 ? '…' + s.slice(-33) : s
+}
+
+export const ContainerNode = memo(function ContainerNode({ id, data }: NodeProps<TfFlowNode>) {
+  const n = data.tf
+  const { cls, status, simKind } = useNodeState(id)
+  const color = kindColor(n)
+  const isModule = n.kind === 'module'
+  return (
+    <div className={`tcontainer ${isModule ? 'is-module' : ''} ${cls}`} style={{ '--nc': color } as React.CSSProperties}>
+      <Handles />
+      <div className="tcontainer-head">
+        <span className="tcontainer-icon">
+          <Icon name={n.icon} size={14} />
+        </span>
+        <span className="tcontainer-name">{n.name}</span>
+        <span className="tcontainer-type">{isModule ? `module · ${shortSrc(n.source)}` : n.friendly}</span>
+        {countBadge(n)}
+        <StatusMark s={status} kind={simKind} />
+      </div>
+    </div>
+  )
+})
+
+export const nodeTypes = { tf: ResourceNode, container: ContainerNode }

@@ -1,0 +1,447 @@
+import { useMemo } from 'react'
+import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Eye, FileCode, Footprints, Info, Layers, Radar, X } from 'lucide-react'
+import { FORMAT_LABEL, nodeLabel, isCreatable, type Project, type InfraNode } from '../../core/model/build'
+import { literalValue } from '../../core/parser/hcl'
+import { CATEGORIES, providerLabel } from '../../core/model/catalog'
+import { Icon } from '../../components/Icon'
+import { CodeView } from '../../components/CodeView'
+import { kindColor } from './diagram/nodes'
+
+interface Props {
+  project: Project
+  selected: string | null
+  onPick: (id: string) => void
+  onClose: () => void
+  visibleIds: Set<string>
+  onShowDetailed: () => void
+  onStartSim: () => void
+}
+
+const KIND_LABEL: Record<InfraNode['kind'], string> = {
+  resource: 'Resource',
+  data: 'Data source',
+  module: 'Module',
+  variable: 'Variable',
+  local: 'Local value',
+  output: 'Output',
+  provider: 'Provider',
+}
+
+export function DetailsPanel(props: Props) {
+  const { project, selected } = props
+  const node = selected ? project.nodes.get(selected) : undefined
+  return <aside className="details">{node ? <NodeDetails {...props} node={node} /> : <Overview {...props} />}</aside>
+}
+
+function useUsedBy(project: Project) {
+  return useMemo(() => {
+    const m = new Map<string, { from: string; via: string; attr?: string }[]>()
+    for (const n of project.nodes.values())
+      for (const d of n.deps) (m.get(d.target) ?? m.set(d.target, []).get(d.target)!).push({ from: n.id, via: d.via, attr: d.attr })
+    return m
+  }, [project])
+}
+
+function NodeRef({ project, id, onPick, extra }: { project: Project; id: string; onPick: (id: string) => void; extra?: React.ReactNode }) {
+  const n = project.nodes.get(id)
+  if (!n) return null
+  return (
+    <button className="ref-row" onClick={() => onPick(id)} title={id}>
+      <Icon name={n.icon} size={14} style={{ color: kindColor(n) }} />
+      <span className="ref-name mono">{nodeLabel(project, id)}</span>
+      {extra}
+    </button>
+  )
+}
+
+
+function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetailed }: Props & { node: InfraNode }) {
+  const usedBy = useUsedBy(project)
+  const users = usedBy.get(node.id) ?? []
+  const file = project.files.find((f) => f.path === node.file)
+  const snippet = useMemo(() => {
+    if (!file) return ''
+    return file.content.replace(/\r\n?/g, '\n').split('\n').slice(node.line - 1, node.endLine).join('\n')
+  }, [file, node])
+
+  // everything downstream (would be affected by a change)
+  const impact = useMemo(() => {
+    const out = new Set<string>()
+    const stack = [node.id]
+    while (stack.length) {
+      const id = stack.pop()!
+      for (const u of usedBy.get(id) ?? []) {
+        if (out.has(u.from)) continue
+        out.add(u.from)
+        stack.push(u.from)
+      }
+    }
+    return [...out].filter((id) => {
+      const n = project.nodes.get(id)
+      return n && isCreatable(n)
+    })
+  }, [node, usedBy, project])
+
+  const totalSteps = project.waves.length
+  const color = kindColor(node)
+  const hidden = !visibleIds.has(node.id)
+  const attrs = node.attributes.filter((a) => !['description', 'type', 'sensitive', 'source', 'version'].includes(a.name) || node.kind === 'resource')
+
+  return (
+    <div className="details-inner">
+      <div className="d-head" style={{ '--nc': color } as React.CSSProperties}>
+        <div className="d-icon">
+          <Icon name={node.icon} size={22} />
+        </div>
+        <div className="d-titles">
+          <div className="d-kicker">
+            {node.kindLabel ?? KIND_LABEL[node.kind]}
+            {node.provider && node.kind !== 'provider' ? ` · ${providerLabel(node.provider)}` : ''}
+            {node.kind === 'resource' ? ` · ${CATEGORIES[node.category].label}` : ''}
+          </div>
+          <div className="d-title">{node.name}</div>
+          <div className="d-sub mono">{node.kind === 'resource' || node.kind === 'data' ? node.type : nodeLabel(project, node.id)}</div>
+        </div>
+        <button className="btn ghost icon" onClick={onClose} aria-label="Close details">
+          <X size={16} />
+        </button>
+      </div>
+
+      <section className="d-explain">
+        <div className="d-friendly">
+          <Info size={14} /> <b>{node.friendly}</b>
+        </div>
+        <p>{node.description}</p>
+        {node.kind === 'data' && node.format === 'terraform' ? <p className="muted">Data sources are read during planning. They never create, change or delete anything.</p> : null}
+        {node.count && node.format === 'terraform' ? (
+          <p className="muted">
+            <Layers size={12} /> Created <b>{/^\d+$/.test(node.count.trim()) ? `${node.count.trim()} times` : 'multiple times'}</b> because of <code>count = {node.count}</code>.
+          </p>
+        ) : node.count ? (
+          <p className="muted">
+            <Layers size={12} /> Runs <b>{node.count} copies</b> (replicas).
+          </p>
+        ) : null}
+        {node.notes?.length ? (
+          <ul className="d-notes">
+            {node.notes.map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ul>
+        ) : null}
+        {node.forEach ? (
+          <p className="muted">
+            <Layers size={12} /> One copy per item in <code>for_each = {node.forEach.length > 60 ? node.forEach.slice(0, 60) + '…' : node.forEach}</code>.
+          </p>
+        ) : null}
+      </section>
+
+      {hidden ? (
+        <div className="d-note">
+          <Eye size={14} /> This is hidden in the Easy view.
+          <button className="btn ghost" onClick={onShowDetailed}>
+            Show in Detailed view
+          </button>
+        </div>
+      ) : null}
+
+      <div className="d-meta">
+        <div>
+          <span>Defined in</span>
+          <b className="mono">
+            {node.file}:{node.line}
+          </b>
+        </div>
+        {node.wave !== undefined ? (
+          <div>
+            <span>Order</span>
+            <b>
+              Step {node.wave + 1} of {totalSteps}
+            </b>
+          </div>
+        ) : null}
+        {node.modulePath.length ? (
+          <div>
+            <span>Inside module</span>
+            <b className="mono">{node.modulePath.map((m) => m.replace(/.*module\./, '')).join(' › ')}</b>
+          </div>
+        ) : null}
+        {node.kind === 'module' ? (
+          <div>
+            <span>Source</span>
+            <b className="mono">{node.source || '—'}</b>
+          </div>
+        ) : null}
+        {node.kind === 'variable' ? (
+          <div>
+            <span>Value</span>
+            <b className="mono">{node.value === undefined ? 'not set' : node.secret ? '•••••••• (hidden)' : trim(node.value, 60)}</b>
+            {node.valueFrom ? <em>from {node.valueFrom}</em> : null}
+          </div>
+        ) : null}
+      </div>
+
+      {node.requiredHint ? (
+        <div className="d-note warn">
+          <AlertTriangle size={14} /> {node.requiredHint}
+        </div>
+      ) : null}
+
+      <section>
+        <h4>
+          <ArrowDownToLine size={14} /> Depends on <span className="chip">{node.deps.length}</span>
+        </h4>
+        {node.deps.length === 0 ? <div className="empty-note">No dependencies. This can be created first.</div> : null}
+        {node.deps.map((d) => (
+          <NodeRef
+            key={d.target + d.via}
+            project={project}
+            id={d.target}
+            onPick={onPick}
+            extra={
+              <span className={`ref-via ${d.explicit ? 'explicit' : ''}`}>
+                {d.explicit ? 'depends_on' : `${d.via}${d.attr ? ` ← .${d.attr}` : ''}`}
+              </span>
+            }
+          />
+        ))}
+      </section>
+
+      <section>
+        <h4>
+          <ArrowUpFromLine size={14} /> Used by <span className="chip">{users.length}</span>
+        </h4>
+        {users.length === 0 ? <div className="empty-note">Nothing references this.</div> : null}
+        {users.map((u) => (
+          <NodeRef key={u.from + u.via} project={project} id={u.from} onPick={onPick} extra={<span className="ref-via">{u.via}</span>} />
+        ))}
+      </section>
+
+      {impact.length ? (
+        <section>
+          <h4>
+            <Radar size={14} /> Blast radius
+          </h4>
+          <p className="muted">
+            Changing or replacing this can affect <b>{impact.length}</b> downstream resource{impact.length > 1 ? 's' : ''}. They are highlighted on the diagram.
+          </p>
+        </section>
+      ) : null}
+
+      {attrs.length ? (
+        <section>
+          <h4>
+            <Footprints size={14} /> Settings
+          </h4>
+          <div className="attr-table">
+            {attrs.map((a) => {
+              const lit = literalValue(a.expr)
+              return (
+                <div key={a.name + a.line} className="attr-row">
+                  <span className="attr-k mono">{a.name}</span>
+                  <span className={`attr-v mono ${lit === undefined ? 'expr' : ''}`} title={a.expr}>
+                    {lit ?? trim(a.expr.replace(/\s+/g, ' '), 120)}
+                  </span>
+                </div>
+              )
+            })}
+            {node.blocks.map((b, i) => (
+              <div key={'b' + i} className="attr-row">
+                <span className="attr-k mono">{b.type === 'dynamic' ? `dynamic "${b.labels[0]}"` : b.type}</span>
+                <span className="attr-v muted">{`{ ${b.attributes.length} settings${b.blocks.length ? `, ${b.blocks.length} blocks` : ''} }`}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {snippet ? (
+        <section>
+          <h4>
+            <FileCode size={14} /> Source <span className="muted mono">{node.file}</span>
+          </h4>
+          <CodeView code={snippet} startLine={node.line} lang={project.langOf(node.file)} />
+        </section>
+      ) : null}
+    </div>
+  )
+}
+
+function trim(s: string, n: number) {
+  return s.length > n ? s.slice(0, n) + '…' : s
+}
+
+function Overview({ project, onPick, onStartSim }: Props) {
+  // counts per kind of thing ("Services", "Build stages", "Resources" …), biggest first
+  const counts = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const n of project.nodes.values()) {
+      const label = (n.kindLabel ?? KIND_LABEL[n.kind]).replace(/ \(.*\)$/, '')
+      m.set(label, (m.get(label) ?? 0) + 1)
+    }
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
+  }, [project])
+  const catCounts = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const n of project.nodes.values()) if (n.kind === 'resource') m.set(n.category, (m.get(n.category) ?? 0) + 1)
+    return [...m.entries()].sort((a, b) => b[1] - a[1])
+  }, [project])
+  const required = [...project.nodes.values()].filter((n) => n.kind === 'variable' && !!n.requiredHint && n.modulePath.length === 0)
+
+  return (
+    <div className="details-inner">
+      <div className="ov-hero">
+        <div className="ov-title">Overview</div>
+        <p className="muted">Click any block to see what it is, what it depends on and its source code. Hover to trace connections.</p>
+      </div>
+      <div className="stat-grid">
+        {counts.map(([label, n]) => (
+          <Stat key={label} n={n} label={plural(label, n)} />
+        ))}
+        <Stat n={project.waves.length} label="Build steps" />
+      </div>
+
+      <section>
+        <h4>Detected</h4>
+        <div className="chip-row">
+          {project.formats.map((f) => (
+            <span key={f} className="chip fmt">
+              {FORMAT_LABEL[f]}
+            </span>
+          ))}
+          {project.providers.map((p) => (
+            <span key={p} className="chip">
+              {providerLabel(p)}
+            </span>
+          ))}
+        </div>
+      </section>
+
+      {catCounts.length ? (
+        <section>
+          <h4>What gets built</h4>
+          <div className="cat-bars">
+            {catCounts.map(([c, n]) => {
+              const info = CATEGORIES[c as keyof typeof CATEGORIES]
+              return (
+                <div key={c} className="cat-bar">
+                  <span className="cat-name">
+                    <Icon name={info.icon} size={13} style={{ color: info.color }} /> {info.label}
+                  </span>
+                  <span className="cat-track">
+                    <span style={{ width: `${(n / catCounts[0][1]) * 100}%`, background: info.color }} />
+                  </span>
+                  <span className="cat-n">{n}</span>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      <section>
+        <h4>
+          Build order <span className="chip">{project.waves.length} steps</span>
+        </h4>
+        <p className="muted">{ORDER_TEXT[project.primary]}</p>
+        <button className="btn primary full" onClick={onStartSim}>
+          ▶ Watch it build, step by step
+        </button>
+        <ol className="wave-list">
+          {project.waves.map((w, i) => (
+            <li key={i}>
+              <span className="wave-n">{i + 1}</span>
+              <div className="wave-items">
+                {w.map((id) => (
+                  <button key={id} className="wave-chip mono" onClick={() => onPick(id)} title={id}>
+                    {nodeLabel(project, id)}
+                  </button>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {required.length ? (
+        <section>
+          <h4>
+            <AlertTriangle size={14} /> Required inputs
+          </h4>
+          <p className="muted">These inputs have no value yet. Set them before running:</p>
+          {required.map((v) => (
+            <NodeRef key={v.id} project={project} id={v.id} onPick={onPick} />
+          ))}
+        </section>
+      ) : null}
+
+      {project.errors.length || project.unresolved.length ? (
+        <section>
+          <h4>
+            <AlertTriangle size={14} /> Parser notes
+          </h4>
+          {project.errors.slice(0, 20).map((e, i) => (
+            <div key={i} className="warn-row mono">
+              {e.file}:{e.line}: {e.message}
+            </div>
+          ))}
+          {project.unresolved.slice(0, 20).map((u, i) => (
+            <div key={'u' + i} className="warn-row mono">
+              {nodeLabel(project, u.from)} → {u.ref} (not found)
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      <section>
+        <h4>How to read the diagram</h4>
+        <div className="legend">
+          <div>
+            <svg width="44" height="10">
+              <path d="M2 5 H40" className="lg-edge ref" />
+            </svg>
+            Arrow A → B: B uses a value from A, so A is created first
+          </div>
+          <div>
+            <svg width="44" height="10">
+              <path d="M2 5 H40" className="lg-edge explicit" />
+            </svg>
+            Explicit <code>depends_on</code>
+          </div>
+          <div>
+            <svg width="44" height="10">
+              <path d="M2 5 H40" className="lg-edge glue" />
+            </svg>
+            Association/attachment (Easy view)
+          </div>
+          <div>
+            <span className="lg-box" /> Boxes = networks, subnets, resource groups or modules that contain other things
+          </div>
+          <div>
+            <span className="nbadge">×2</span> Created several times (<code>count</code> / <code>for_each</code>)
+          </div>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+const ORDER_TEXT: Record<Project['primary'], string> = {
+  terraform: 'OpenTofu/Terraform creates each resource as soon as everything it depends on exists. Items in the same step are created in parallel.',
+  compose: 'docker compose up creates networks and volumes, builds images, then starts each container once the services in its depends_on are running (or healthy). Items in the same step start in parallel.',
+  dockerfile: 'BuildKit builds a stage once the stages it uses are done, and builds independent stages in parallel.',
+}
+
+function plural(label: string, n: number) {
+  if (n === 1) return label
+  return /s$/.test(label) ? label : label.replace(/y$/, 'ie') + 's'
+}
+
+function Stat({ n, label }: { n: number; label: string }) {
+  return (
+    <div className="stat">
+      <div className="stat-n">{n}</div>
+      <div className="stat-l">{label}</div>
+    </div>
+  )
+}

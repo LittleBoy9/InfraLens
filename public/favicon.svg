@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .bg { fill: #0a0a0a; } .fg { fill: #ffffff; } .ln { stroke: #ffffff; }
+    @media (prefers-color-scheme: dark) { .bg { fill: #ededed; } .fg { fill: #000000; } .ln { stroke: #000000; } }
+  </style>
+  <rect class="bg" x="1" y="1" width="30" height="30" rx="8"/>
+  <path class="ln" d="M10 11 L16 21 L22 11" fill="none" stroke-width="1.8" stroke-linecap="round" opacity="0.55"/>
+  <circle class="fg" cx="10" cy="11" r="3"/>
+  <circle class="fg" cx="22" cy="11" r="3"/>
+  <circle class="fg" cx="16" cy="21.5" r="3.4"/>
+</svg>
