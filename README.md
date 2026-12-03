@@ -10,11 +10,14 @@ Supported today:
 | **Terraform / OpenTofu plan** | `tofu show -json plan.out > plan.json` (or `terraform show -json`) | Real values, every `count` / `for_each` instance, the planned action per instance (create / update / replace / delete) with a before → after table, `Plan: X to add, Y to change, Z to destroy`; `tofu apply plan.out` order. `show -json` of a *state* gives a read-only current-state view |
 | **Docker Compose** | `compose.yaml`, `docker-compose*.yml` (+ overrides), `.env`, files pulled in with `include:` / `extends.file` | Services, networks, volumes, secrets, published ports, `depends_on` (incl. health conditions), `include:` (nested, conflicts flagged) and `extends:` (merged, with where each setting came from); `docker compose up` / `down` order |
 | **Dockerfile** | `Dockerfile`, `Containerfile`, `*.dockerfile` | Base images → build stages → final image, `COPY --from`, build args, skipped stages; `docker build` order |
-| **Kubernetes** | any `.yaml` manifest (multi-document, `kind: List`) | Namespaces (as boxes), Deployments / StatefulSets / DaemonSets / Jobs / CronJobs / Pods with images and replicas, Services (matched to pods by label selector), Ingress, ConfigMaps, Secrets (values never shown), volume claims, service accounts and RBAC, autoscalers, network policies, CRDs and custom resources; `kubectl apply` / `delete` order |
+| **Kubernetes** | any `.yaml` manifest (multi-document, `kind: List`), Helm charts and Kustomize overlays (rendered in the browser, see below) | Namespaces (as boxes), Deployments / StatefulSets / DaemonSets / Jobs / CronJobs / Pods with images and replicas, Services (matched to pods by label selector), Ingress, ConfigMaps, Secrets (values never shown), volume claims, service accounts and RBAC, autoscalers, network policies, CRDs and custom resources; `kubectl apply` / `delete` order |
 
 Formats are detected automatically and linked together, e.g. a Compose service with `build: ./api` connects to the stages of `api/Dockerfile`.
 
-Kubernetes notes: Helm charts aren't rendered yet (templates with `{{ }}` are reported and skipped; run `helm template` and upload the output). `Chart.yaml`, `values.yaml`, kubeconfig and Kustomize files are ignored.
+Kubernetes notes: kubeconfig files are ignored. **Helm charts** and **Kustomize overlays** are rendered in the browser into plain manifests first (shown in the code view as `<chart>/rendered/templates/*.yaml` and `<overlay>/rendered/kustomize-build.yaml`), so the diagram, simulation and security hints work on the result:
+
+- **Helm** (best effort, like `helm template` with release `release` in namespace `default`): `Chart.yaml`, `values.yaml`, `templates/*.yaml`, `templates/_helpers.tpl` and unpacked subcharts in `charts/` (values by name / alias, `global`, `condition`). Go templates with trim markers, variables, pipelines, `if` / `range` / `with`, `define` / `include` / `tpl`, and the common Sprig functions (`default`, `quote`, `toYaml`, `nindent`, `required`, `merge`, `semverCompare`, `sha256sum` …); `lookup` is always empty. When a chart has several values files (`values-prod.yaml` …) the top bar lets you pick one; it is layered over `values.yaml`. An unknown function or a parse error is reported with its file and line and only that template is skipped. Not rendered: `NOTES.txt`, `templates/tests/`, packaged `.tgz` subcharts and dependencies that were never vendored.
+- **Kustomize**: `resources` / `bases` / `components` (nested, cycle-safe), `namespace`, `namePrefix` / `nameSuffix` (references follow: ConfigMap / Secret / PVC / ServiceAccount in pod specs, Ingress backends and TLS, StatefulSet `serviceName`, HPA targets, role bindings), `commonLabels` / `labels` (incl. selectors), `commonAnnotations`, `images`, `replicas`, `configMapGenerator` / `secretGenerator` (literals, env files, files, `behavior`, name hash suffix), `patchesStrategicMerge`, `patches` (strategic merge or JSON 6902, with target selectors) and `patchesJson6902`. Overlays of one base are offered in the top bar (the first one is shown). Remote resources, `helmCharts`, `replacements` and `vars` are not supported.
 
 Everything runs in the browser. Your files are never sent to a server.
 
@@ -93,7 +96,7 @@ src/
 │   └── builder/          drag-and-drop Compose builder, generator, validator, load model
 ├── components/           shared UI (Logo, Icon, CodeView, EdgeMarkers, ScreenLoader)
 ├── lib/files.ts          reading uploads: files, folders, .zip
-├── samples/              example projects (AWS, Azure, GCP, Docker, Kubernetes, a plan JSON)
+├── samples/              example projects (AWS, Azure, GCP, Docker, Kubernetes, Helm, Kustomize, a plan JSON)
 ├── styles/               design tokens + app-wide styles, self-hosted fonts
 └── screens.ts            lazy entry points for the viewer and builder (code-split)
 ```
@@ -104,7 +107,7 @@ An arrow **A → B** means *B uses a value from A*, so A is created first (and d
 
 - Expressions are not evaluated. `count = var.n` shows as `×N`, not as N separate copies.
 - `.tf.json` files are not parsed yet.
-- Helm templates and Kustomize are not supported yet (Kubernetes manifests are). Remote Compose includes (git / OCI) are not fetched.
+- Helm rendering is a best-effort re-implementation of Go templates and Sprig, not Helm itself: exotic functions are reported, and output can differ from `helm template`. Kustomize remote resources, `helmCharts`, `replacements` and `vars` are not supported. Remote Compose includes (git / OCI) are not fetched.
 - Secret-looking values (passwords, tokens) are masked in the details panel, but they are still in the source view.
 - Remote modules (registry/git) aren't downloaded, so they appear as one block.
 - Security hints only look at literal values: `cidr_blocks = var.allowed` or `${DB_PASSWORD}` are references and are never flagged, so a hint-free result is not a guarantee. `.tfvars` and `.env` values are not checked (that is where secrets belong).

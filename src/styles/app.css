@@ -1854,6 +1854,14 @@ select.srcpanel-file {
   background: var(--bg);
 }
 
+.srcpanel-rendered {
+  margin: 0;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
 .srcpanel-note {
   margin: 0;
   padding: 14px 16px;

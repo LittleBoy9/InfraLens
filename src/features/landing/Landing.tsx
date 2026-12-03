@@ -38,6 +38,8 @@ const FORMATS: { name: string; ext: string; soon?: boolean }[] = [
   { name: 'Docker Compose', ext: 'compose.yaml' },
   { name: 'Dockerfile', ext: 'Dockerfile' },
   { name: 'Kubernetes', ext: 'manifests .yaml' },
+  { name: 'Helm', ext: 'Chart.yaml' },
+  { name: 'Kustomize', ext: 'kustomization.yaml' },
   { name: 'CloudFormation', ext: 'template.yaml', soon: true },
   { name: 'GitHub Actions', ext: 'workflows/', soon: true },
 ]
@@ -359,7 +361,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
               ref={fileInput}
               type="file"
               multiple
-              accept=".tf,.tofu,.tfvars,.json,.yml,.yaml,.zip,.env,.dockerfile,Dockerfile,Containerfile"
+              accept=".tf,.tofu,.tfvars,.json,.yml,.yaml,.tpl,.properties,.zip,.env,.dockerfile,Dockerfile,Containerfile,Kustomization"
               hidden
               onChange={(e) => e.target.files?.length && handle(readFileList(e.target.files), e.target.files.length === 1 ? e.target.files[0].name : `${e.target.files.length} files`)}
             />
