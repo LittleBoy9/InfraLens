@@ -18,6 +18,13 @@ treat it as a constraint. No network calls with user data, no analytics on code,
 and no third-party requests at all (fonts are self-hosted; `src/styles/fonts.test.ts`
 fails if a stylesheet references a remote URL).
 
+The one exception is opt-in and still not a backend: the **local load-test helper**
+(`helper/`, a dependency-free Node script the *user* runs on their own machine).
+The builder talks to it on `http://127.0.0.1:<port>` only after the user clicks
+Connect / Run real test / Cancel, with a pairing token kept in memory only. Never
+contact it implicitly (on load, on mode switch, on a timer), never send anything
+anywhere else, and never persist the token.
+
 ## Where the detail lives
 
 Nested `CLAUDE.md` files load when you work in that directory:
@@ -36,6 +43,7 @@ npm test            # Vitest unit tests (colocated *.test.ts)
 npm run check       # tsc + oxlint + tests + production build — run before calling work done
 npm run build       # static build to dist/
 npm run preview     # serve dist/
+npm run helper      # optional local load-test helper (node helper/infralens-helper.mjs --help)
 ```
 
 Verification = `npm run check` **and** a look in the browser. Open the five
@@ -69,7 +77,16 @@ src/
   styles/fonts.css         self-hosted Geist / Geist Mono @font-face (woff2 from @fontsource-variable/*)
   styles/app.css           workspace, sidebar, details, diagram nodes/edges, simulation styles
 public/favicon.svg         monochrome mark, adapts to light/dark tabs
+helper/                    OPTIONAL local load-test helper (plain Node ≥ 20 ESM, no deps, not bundled):
+  infralens-helper.mjs     CLI + HTTP server (127.0.0.1 only): /health, POST /runs, GET /runs/:id/events (SSE), DELETE /runs/:id
+  lib/security.mjs         Host / Origin / token gate (pure)      lib/files.mjs    path + size validation, placeholder app sources
+  lib/plan.mjs             plan validation + k6 script            lib/metrics.mjs  k6 JSON lines / docker stats → per-second points
+  lib/compose.mjs          refuses unsafe resolved compose configs, port-reset override    lib/runner.mjs  one run: build/up/k6/stats/teardown, --dry-run
 ```
+
+The helper is linted (`oxlint src helper`) and tested by Vitest (`helper/**/*.test.mjs`,
+`helper.test.mjs` drives the HTTP API in `--dry-run`), but it is not type-checked or
+bundled. Its security rules are in README "Real load tests"; keep them when changing it.
 
 Dependency direction is one-way: `core` ← `components`/`lib` ← `features` ← `App`.
 `core` never imports React or a feature; features never import each other
@@ -204,8 +221,9 @@ and each edge placed in its lowest common ancestor container (done in
 - Helm (templates are reported, not rendered), Kustomize, CloudFormation,
   GitHub Actions — not yet (adapters planned; landing page lists them as
   "coming soon"). Remote Compose includes aren't fetched.
-- Load testing is a model, not a measurement. Planned: a local helper that runs
-  the generated stack with Docker + k6 and feeds real numbers into the same charts.
+- The builder's load test is a model; *real* numbers need the optional local helper
+  (Docker + k6). Its placeholder servers stand in for app code the builder doesn't
+  have, so it measures proxy / network / container limits, not the user's app.
 - ELK alone is ~1.4 MB minified (only loaded with the viewer); a Web Worker build of
   ELK would keep layout off the main thread too.
 - Builder only targets Docker Compose; Terraform-for-AWS builder is a possible next step.

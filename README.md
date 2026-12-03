@@ -16,7 +16,7 @@ Formats are detected automatically and linked together, e.g. a Compose service w
 
 Kubernetes notes: Helm charts aren't rendered yet (templates with `{{ }}` are reported and skipped; run `helm template` and upload the output). `Chart.yaml`, `values.yaml`, kubeconfig and Kustomize files are ignored.
 
-Everything runs in the browser. Your files are never sent to a server.
+Everything runs in the browser. Your files are never sent to a server. (The optional [local load-test helper](#real-load-tests-optional-local-helper) runs on your own machine and only when you start it.)
 
 ## Builder: design a stack from scratch
 
@@ -28,9 +28,39 @@ Click **Build from scratch** on the start page:
 4. **Simulate up** opens the design in the viewer with the animated `docker compose up` order.
 5. **Load test** (simulated): choose an entry point, a pattern (constant / ramp / spike / steps), peak req/s and a p95 target. A queueing model (M/M/c per service) estimates throughput, p95 latency, errors and per-service utilisation over time, animated on the canvas. **Find max throughput** computes the highest sustainable rate and the bottleneck, then ramps past it. Recommendations say what to scale or change.
 
-Load-test numbers are estimates from each component's *Performance* settings (requests/second per replica and own latency), not measurements of real containers. Calibrate those numbers with your own app for realistic results.
+Load-test numbers are estimates from each component's *Performance* settings (requests/second per replica and own latency), not measurements of real containers. Calibrate those numbers with your own app for realistic results, or measure the real thing with the optional local helper (below).
 
 The design is saved in your browser (localStorage) between visits.
+
+## Real load tests (optional local helper)
+
+The web app has no backend and stays that way. To measure a design for real, run a small helper program on **your own machine**; the Load tab's **Real (local helper)** mode talks to it on `127.0.0.1` only after you click **Connect**.
+
+```bash
+# in a clone of this repo; needs Node 20+ and Docker with Compose v2 (no npm install needed)
+node helper/infralens-helper.mjs            # or: npm run helper
+node helper/infralens-helper.mjs --origin https://your-infralens.example   # if you use a hosted copy
+node helper/infralens-helper.mjs --help
+```
+
+It prints a pairing token. Paste it in **Builder → Load → Real (local helper)**, click **Connect** (shows the Docker / Compose status), pick the entry point, pattern, peak and duration, and click **Run real test**. The helper then:
+
+1. writes the generated files (`compose.yaml`, `.env`, NGINX config, Dockerfiles) to a fresh temp directory. Services built from `./<name>` have no source code in the builder, so each gets a tiny placeholder HTTP server (it answers immediately: the numbers show proxy, network and container limits, not your app's own work);
+2. checks the project with `docker compose config` and runs `docker compose -p infralens-<id> build` and `up -d --wait`, with published host ports removed (nothing listens on your host or LAN);
+3. runs k6 from the `grafana/k6` image on the project network (no k6 install) with a `ramping-arrival-rate` plan that follows the chosen pattern, and samples `docker stats` for CPU / memory per service;
+4. streams phases and per-second points (req/s, p50/p95, errors, CPU, memory) back over Server-Sent Events. They are drawn in the same charts as the model (model dashed, measured solid), with a model-vs-measured summary;
+5. always tears down: `docker compose down -v`, the built images and the temp directory are removed when the test ends, fails or is cancelled, and on Ctrl+C. One test runs at a time; tests are capped at 10 minutes and 5,000 req/s.
+
+`--dry-run` skips Docker and emits synthetic numbers, to try the UI.
+
+**Security model**
+
+- Listens on `127.0.0.1` only (never `0.0.0.0`); requests whose `Host` is not `localhost` / `127.0.0.1` / `[::1]` with the helper's port are rejected (DNS-rebinding protection).
+- Every request needs `Authorization: Bearer <token>`. The token is random, printed once, new on every start, and compared in constant time. The page keeps it in memory only (never in localStorage or sessionStorage) and forgets it on reload.
+- CORS is allowed only for exact origins: `http://localhost:5173`, `http://127.0.0.1:5173` and each `--origin`. Other origins get a 403 without CORS headers, so a page on another site cannot read anything. Preflights answer Chrome's Private Network Access.
+- Uploaded file paths must be relative, without `..`, absolute paths or odd characters; size caps apply (512 KB per file, 4 MB total). The plan is validated and embedded in the k6 script as JSON only.
+- Before anything starts, the resolved compose config is rejected if it uses `privileged`, host network / PID / IPC, added capabilities, devices, bind mounts or build contexts outside the temp directory, custom volume drivers or external resources. This is defence in depth: the files come from the builder, but the helper runs them with your Docker, so only connect pages you trust.
+- The browser never contacts the helper unless you click Connect, Run real test or Cancel. Nothing goes anywhere other than your own machine.
 
 ## Run it
 
@@ -39,6 +69,7 @@ npm install
 npm run dev        # http://localhost:5173
 npm test           # unit tests (Vitest)
 npm run check      # typecheck + lint + tests + production build
+npm run helper     # optional local load-test helper (see above)
 npm run build      # static site in dist/ (host anywhere, no server needed)
 ```
 
@@ -106,5 +137,6 @@ An arrow **A → B** means *B uses a value from A*, so A is created first (and d
 - `.tf.json` files are not parsed yet.
 - Helm templates and Kustomize are not supported yet (Kubernetes manifests are). Remote Compose includes (git / OCI) are not fetched.
 - Secret-looking values (passwords, tokens) are masked in the details panel, but they are still in the source view.
+- Real load tests (local helper) use placeholder servers for services built from `./<name>`, so they measure the proxy, network and containers, not your app code. Images are pulled and built on every run (Docker's cache makes repeats faster).
 - Remote modules (registry/git) aren't downloaded, so they appear as one block.
 - Security hints only look at literal values: `cidr_blocks = var.allowed` or `${DB_PASSWORD}` are references and are never flagged, so a hint-free result is not a guarantee. `.tfvars` and `.env` values are not checked (that is where secrets belong).
