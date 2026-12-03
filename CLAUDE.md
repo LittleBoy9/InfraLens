@@ -223,7 +223,8 @@ and each edge placed in its lowest common ancestor container (done in
 
 - Expressions aren't evaluated (`count = var.n` → "×N"); `.tf.json` unsupported.
 - CloudFormation, GitHub Actions — not yet (adapters planned; landing page lists
-  them as "coming soon"). Remote Compose includes aren't fetched. Helm charts and
+  them as "coming soon"). Remote Compose includes (git / OCI / URL) are never fetched:
+  the user adds the file and it maps to the include (`core/adapters/composeRemote.ts`). Helm charts and
   Kustomize are rendered in the browser (`core/render/`), best effort.
 - The builder's load test is a model; *real* numbers need the optional local helper
   (Docker + k6). Its placeholder servers stand in for app code the builder doesn't
