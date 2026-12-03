@@ -52,6 +52,16 @@ describe('generate', () => {
   })
 })
 
+describe('generate: health checks work inside the containers', () => {
+  it('the proxy health check uses 127.0.0.1, never localhost', () => {
+    // Alpine's busybox wget resolves localhost to ::1 first; the generated nginx only listens on
+    // IPv4, so `wget localhost` was refused and `docker compose up --wait` saw an unhealthy proxy.
+    const yaml = fileOf(starterDesign(), 'compose.yaml')
+    expect(yaml).toContain('http://127.0.0.1:80/healthz')
+    expect(yaml).not.toMatch(/wget[^\n]*localhost/)
+  })
+})
+
 describe('generate: ports follow the container port', () => {
   it('derives PORT, the proxy health check and the static web port from containerPort', () => {
     const d = starterDesign()
@@ -60,7 +70,7 @@ describe('generate: ports follow the container port', () => {
     byName(d, 'web').containerPort = 8081
     const yaml = fileOf(d, 'compose.yaml')
     expect(yaml).toContain('PORT: "4000"')
-    expect(yaml).toContain('http://localhost:8080/healthz')
+    expect(yaml).toContain('http://127.0.0.1:8080/healthz')
     expect(yaml).toContain('- "80:8080"')
     expect(fileOf(d, 'proxy/default.conf')).toContain('listen 8080;')
     expect(fileOf(d, 'proxy/default.conf')).toContain('proxy_pass http://web:8081;')
