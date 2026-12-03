@@ -13,6 +13,7 @@ import { dockerfileAdapter } from '../adapters/dockerfile'
 import { kubernetesAdapter } from '../adapters/kubernetes'
 import { tfplanAdapter } from '../adapters/tfplan'
 import { renderSources } from '../render'
+import type { RemoteInclude } from '../adapters/composeRemote'
 
 export interface SourceFile {
   path: string
@@ -110,6 +111,8 @@ export interface AdapterResult {
   rootCandidates?: string[]
   /** wording override for this format (e.g. plan vs state JSON) */
   verbs?: Verbs
+  /** Compose include: / extends.file entries that point at git, OCI or URLs (never downloaded) */
+  remoteIncludes?: RemoteInclude[]
 }
 
 export interface Verbs {
@@ -167,6 +170,8 @@ export interface Project {
   applyDeps: Map<string, Set<string>>
   errors: { file: string; line: number; message: string }[]
   unresolved: { from: string; ref: string }[]
+  /** remote Compose sources (git / OCI / URL) and the file each resolved to, if any; never downloaded */
+  remoteIncludes: RemoteInclude[]
   providers: string[]
   /** language of each file, for syntax highlighting */
   langOf: (path: string) => 'hcl' | 'yaml' | 'dockerfile' | 'text'
@@ -213,6 +218,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
   const nodes = new Map<string, InfraNode>()
   const errors: Project['errors'] = [...render.errors]
   const unresolved: Project['unresolved'] = []
+  const remoteIncludes: RemoteInclude[] = []
   let providers: string[] = []
   let rootDir = ''
   let rootCandidates: string[] = []
@@ -234,6 +240,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
     for (const n of r.nodes) nodes.set(n.id, n)
     errors.push(...r.errors)
     unresolved.push(...r.unresolved)
+    if (r.remoteIncludes) remoteIncludes.push(...r.remoteIncludes)
   }
 
   // each adapter runs per file where possible, so a crash only loses that file
@@ -369,6 +376,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
     applyDeps,
     errors,
     unresolved,
+    remoteIncludes,
     providers,
     langOf: (p) => langs.get(p) ?? 'text',
   }

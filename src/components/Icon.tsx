@@ -1,6 +1,6 @@
 import {
   Activity, ArrowRight, Bell, Box, Boxes, Braces, ChartBar, Cloud, Cog, Container, Database, FileCode, FileText, FolderOpen,
-  Globe, HardDrive, Hash, KeyRound, Layers, LayoutGrid, Link2, Lock, LogOut, MessageSquare, Network, Package, Plug, Router,
+  GitBranch, Globe, HardDrive, Hash, KeyRound, Layers, LayoutGrid, Link2, Lock, LogOut, MessageSquare, Network, Package, Plug, Router,
   Search, Server, Shield, Shuffle, Siren, Timer, Variable, Waypoints, Zap, type LucideIcon,
   // Kubernetes kinds
   CalendarClock, Copy, Gauge, Play, Puzzle, Route, ShieldCheck, UserRound,
@@ -8,7 +8,7 @@ import {
 
 const MAP: Record<string, LucideIcon> = {
   Activity, ArrowRight, Bell, Box, Boxes, Braces, ChartBar, Cloud, Cog, Container, Database, FileCode, FileText, FolderOpen,
-  Globe, HardDrive, Hash, KeyRound, Layers, LayoutGrid, Link2, Lock, LogOut, MessageSquare, Network, Package, Plug, Router,
+  GitBranch, Globe, HardDrive, Hash, KeyRound, Layers, LayoutGrid, Link2, Lock, LogOut, MessageSquare, Network, Package, Plug, Router,
   Search, Server, Shield, Shuffle, Siren, Timer, Variable, Waypoints, Zap,
   CalendarClock, Copy, Gauge, Play, Puzzle, Route, ShieldCheck, UserRound,
 }

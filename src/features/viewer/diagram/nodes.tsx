@@ -5,6 +5,7 @@ import { Icon } from '../../../components/Icon'
 import { isTerraformFamily, type InfraNode } from '../../../core/model/build'
 import type { DiffStatus } from '../../../core/model/diff'
 import { isRemoval } from '../../../core/model/change'
+import { REMOTE_INCLUDE_TYPE } from '../../../core/adapters/composeRemote'
 import { ChangeBadge } from '../ChangeBadge'
 import { useDiagram, type SimStatus } from './context'
 import { kindColor } from './kindColor'
@@ -106,7 +107,7 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
   }
 
   return (
-    <div className={`tnode kind-${n.kind} ${cls}${n.change ? ` chg-${n.change.action}` : ''}`} style={{ '--nc': color } as React.CSSProperties}>
+    <div className={`tnode kind-${n.kind} ${cls}${n.change ? ` chg-${n.change.action}` : ''}${n.type === REMOTE_INCLUDE_TYPE ? ' is-remote' : ''}`} style={{ '--nc': color } as React.CSSProperties}>
       <Handles />
       <div className="tnode-icon">
         <Icon name={n.icon} size={18} />
@@ -118,6 +119,11 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
           </span>
           {countBadge(n)}
           {changeBadge(n)}
+          {n.type === REMOTE_INCLUDE_TYPE ? (
+            <span className="nbadge data" title="Not downloaded: add the file to use it">
+              remote
+            </span>
+          ) : null}
           {n.kind === 'data' ? <span className="nbadge data">{isTerraformFamily(n.format) ? 'read' : 'pull'}</span> : null}
         </div>
         <div className="tnode-type" title={n.type}>
