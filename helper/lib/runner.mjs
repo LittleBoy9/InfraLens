@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { checkComposeConfig, noPortsOverride, publishingServices } from './compose.mjs'
-import { COMPOSE_NAMES, withPlaceholders } from './files.mjs'
+import { COMPOSE_NAMES, DIR_MODE, fileMode, withPlaceholders } from './files.mjs'
 import { createAggregator, parseStats } from './metrics.mjs'
 import { k6Script, peakRate, targetRateAt } from './plan.mjs'
 
@@ -160,8 +160,9 @@ export class Run {
     this.dir = realpathSync(mkdtempSync(join(tmpdir(), 'infralens-run-')))
     for (const f of this.files) {
       const p = join(this.dir, f.path)
-      mkdirSync(dirname(p), { recursive: true, mode: 0o700 })
-      writeFileSync(p, f.content, { mode: 0o600 })
+      // the run dir stays 0700; build contexts inside it must be readable by the image's USER
+      mkdirSync(dirname(p), { recursive: true, mode: DIR_MODE })
+      writeFileSync(p, f.content, { mode: fileMode(f.path) })
     }
   }
 
@@ -250,8 +251,10 @@ export class Run {
     if (!this.dryRun && this.dir) {
       const q = { quiet: true }
       await this.exec('docker', ['rm', '-f', `${this.project}-k6`], q)
-      await this.exec('docker', [...(this.composeArgs ?? ['compose', '-p', this.project]), 'down', '-v', '--remove-orphans', '-t', '5'], q)
-      const imgs = await this.exec('docker', ['image', 'ls', '-q', '--filter', `label=com.docker.compose.project=${this.project}`], q)
+      // --rmi local removes the images Compose built for this project (they carry no labels, so
+      // a label filter alone misses them); the name filter below catches anything left over
+      await this.exec('docker', [...(this.composeArgs ?? ['compose', '-p', this.project]), 'down', '-v', '--remove-orphans', '--rmi', 'local', '-t', '5'], q)
+      const imgs = await this.exec('docker', ['image', 'ls', '-q', '--filter', `reference=${this.project}-*`], q)
       const ids = [...new Set(imgs.out.split('\n').filter(Boolean))]
       if (ids.length) await this.exec('docker', ['image', 'rm', '-f', ...ids], q)
       const left = await this.exec('docker', ['ps', '-aq', '--filter', `label=com.docker.compose.project=${this.project}`], q)
