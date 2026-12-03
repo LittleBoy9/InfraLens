@@ -29,6 +29,8 @@ export type LoadMode = 'model' | 'real'
 export interface RealRun {
   id: string
   phase: Phase
+  /** last working phase reached before stopping (shows where an error or cancel happened) */
+  reached: Phase
   message: string
   points: RealPoint[]
   /** last build / start output lines */
@@ -115,6 +117,7 @@ export const realActions = {
         run: {
           id: started.id,
           phase: 'preparing',
+          reached: 'preparing',
           message: 'Starting…',
           points: [],
           log: [],
@@ -165,7 +168,13 @@ async function follow(id: string, signal: AbortSignal) {
     if (state.run?.id !== id) return
     if (e.type === 'point') setRun({ points: [...state.run.points.filter((p) => p.t !== e.point.t), e.point].sort((a, b) => a.t - b.t) })
     else if (e.type === 'log') setRun({ log: [...state.run.log.slice(-11), e.line] })
-    else setRun({ phase: e.phase, message: e.message, ...(e.logTail.length ? { logTail: e.logTail } : {}) })
+    else
+      setRun({
+        phase: e.phase,
+        message: e.message,
+        ...(e.logTail.length ? { logTail: e.logTail } : {}),
+        ...(e.phase !== 'stopping' && !isTerminal(e.phase) ? { reached: e.phase } : {}),
+      })
   }
   try {
     await streamEvents(state.port, state.token, id, onEvent, signal)

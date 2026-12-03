@@ -775,6 +775,13 @@ button.bpal-item {
 .rl-steps li.done::before {
   content: '✓ ';
 }
+.rl-steps li.bad {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.rl-steps li.bad::before {
+  content: '✕ ';
+}
 .rl-steps li.on {
   color: var(--accent-contrast);
   background: var(--accent);

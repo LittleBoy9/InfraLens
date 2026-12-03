@@ -137,13 +137,21 @@ const STEPS: { phase: Phase; label: string }[] = [
 ]
 
 function Progress({ run }: { run: RealRun }) {
-  const cur = STEPS.findIndex((x) => x.phase === run.phase)
   const end = isTerminal(run.phase)
+  const failed = run.phase === 'error' || run.phase === 'cancelled'
+  const cur = STEPS.findIndex((x) => x.phase === run.phase)
+  const stop = STEPS.findIndex((x) => x.phase === run.reached)
+  const cls = (x: Phase, i: number) => {
+    if (run.phase === 'done') return 'done'
+    if (failed) return x === 'stopping' ? 'done' : i < stop ? 'done' : i === stop ? 'bad' : ''
+    if (run.phase === 'stopping' && x !== 'stopping') return i <= stop ? 'done' : ''
+    return i < cur ? 'done' : i === cur ? 'on' : ''
+  }
   return (
     <div className="rl-progress" aria-live="polite">
       <ol className="rl-steps">
         {STEPS.map((x, i) => (
-          <li key={x.phase} className={end || i < cur ? 'done' : i === cur ? 'on' : ''}>
+          <li key={x.phase} className={cls(x.phase, i)}>
             {x.label}
           </li>
         ))}
@@ -156,7 +164,7 @@ function Progress({ run }: { run: RealRun }) {
       <p className={`rl-msg ${run.phase === 'error' ? 'bad' : run.phase === 'done' ? 'good' : ''}`}>
         {run.phase === 'running' ? `${run.message} · ${run.points.length} / ${run.durationS} s` : run.message}
       </p>
-      {run.phase === 'error' && run.logTail.length ? <pre className="rl-log">{run.logTail.join('\n')}</pre> : null}
+      {run.phase === 'error' && run.logTail.length ? <pre className="rl-log">{run.logTail.slice(-8).join('\n')}</pre> : null}
       {!end && (run.phase === 'building' || run.phase === 'starting' || run.phase === 'warming') && run.log.length ? <pre className="rl-log">{run.log.join('\n')}</pre> : null}
     </div>
   )
