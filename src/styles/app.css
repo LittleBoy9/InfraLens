@@ -1869,3 +1869,103 @@ select.srcpanel-file {
   line-height: 1.5;
   color: var(--text-2);
 }
+
+/* ---- remote Compose includes (never downloaded; the user provides the file) */
+.tnode.is-remote {
+  border-style: dashed;
+}
+.rmt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-top: 6px;
+  border: 1px dashed var(--border-strong);
+  background: var(--panel-2);
+  border-radius: 8px;
+  color: var(--text-2);
+  min-width: 0;
+}
+.rmt-row.ok {
+  border-style: solid;
+  border-color: var(--border);
+}
+.rmt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  color: var(--text);
+  font-size: 12px;
+}
+.rmt-text > span,
+.rmt-text em {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rmt-text em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rmt-row.ok .rmt-text em svg {
+  color: var(--ok);
+  flex: none;
+}
+.rmt-row .btn {
+  flex: none;
+}
+.rmt-node > p {
+  margin: 0 0 10px;
+}
+.rmt-node .btn.full {
+  margin: 10px 0 8px;
+}
+.rmt-node .attr-v {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rmt-dialog {
+  max-width: 560px;
+}
+.rmt-ref {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 4px 0 12px;
+  font-size: 12.5px;
+}
+.rmt-ref dt {
+  color: var(--text-3);
+}
+.rmt-ref dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rmt-why {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--border-strong);
+  background: var(--panel-2);
+  border-radius: 4px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+button.rmt-text {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+button.rmt-text:hover > span {
+  text-decoration: underline;
+}
+.rmt-node .attr-v.rmt-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
