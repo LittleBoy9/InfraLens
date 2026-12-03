@@ -6,7 +6,7 @@ Supported today:
 
 | Format | Files | What you see |
 |---|---|---|
-| **Terraform / OpenTofu** | `.tf`, `.tofu`, `.tfvars` | Resources, modules, variables, outputs; `tofu apply` / `destroy` order |
+| **Terraform / OpenTofu** | `.tf`, `.tofu`, `.tfvars` | Resources, modules, variables, outputs; `count` / `for_each` expanded into instances when known; evaluated values (`var.instance_type` → `t3.micro`); `tofu apply` / `destroy` order |
 | **Terraform / OpenTofu plan** | `tofu show -json plan.out > plan.json` (or `terraform show -json`) | Real values, every `count` / `for_each` instance, the planned action per instance (create / update / replace / delete) with a before → after table, `Plan: X to add, Y to change, Z to destroy`; `tofu apply plan.out` order. `show -json` of a *state* gives a read-only current-state view |
 | **Docker Compose** | `compose.yaml`, `docker-compose*.yml` (+ overrides), `.env`, files pulled in with `include:` / `extends.file` | Services, networks, volumes, secrets, published ports, `depends_on` (incl. health conditions), `include:` (nested, conflicts flagged) and `extends:` (merged, with where each setting came from); `docker compose up` / `down` order |
 | **Dockerfile** | `Dockerfile`, `Containerfile`, `*.dockerfile` | Base images → build stages → final image, `COPY --from`, build args, skipped stages; `docker build` order |
@@ -136,10 +136,10 @@ An arrow **A → B** means *B uses a value from A*, so A is created first (and d
 
 ## Limitations
 
-- Expressions are not evaluated. `count = var.n` shows as `×N`, not as N separate copies.
+- Expressions are evaluated best-effort, in the browser, from the uploaded defaults and `.tfvars`: a known `count` / `for_each` becomes one block per instance (more than 50 stay one block), but anything depending on a resource or data source is only known after apply, so `count = length(data.x.ids)` still shows as `×N`. `file()`, `templatefile()`, regex `replace()` and provider functions are not evaluated.
 - `.tf.json` files are not parsed yet.
 - Helm rendering is a best-effort re-implementation of Go templates and Sprig, not Helm itself: exotic functions are reported, and output can differ from `helm template`. Kustomize remote resources, `helmCharts`, `replacements` and `vars` are not supported. Remote Compose includes (git / OCI) are not fetched.
 - Secret-looking values (passwords, tokens) are masked in the details panel, but they are still in the source view.
 - Real load tests (local helper) use placeholder servers for services built from `./<name>`, so they measure the proxy, network and containers, not your app code. Images are pulled and built on every run (Docker's cache makes repeats faster).
 - Remote modules (registry/git) aren't downloaded, so they appear as one block.
-- Security hints only look at literal values: `cidr_blocks = var.allowed` or `${DB_PASSWORD}` are references and are never flagged, so a hint-free result is not a guarantee. `.tfvars` and `.env` values are not checked (that is where secrets belong).
+- Security hints only look at values the code itself fixes (literals, locals, module arguments): `cidr_blocks = var.allowed` or `${DB_PASSWORD}` are inputs that can change at deploy time and are never flagged, so a hint-free result is not a guarantee. `.tfvars` and `.env` values are not checked (that is where secrets belong).

@@ -221,7 +221,9 @@ and each edge placed in its lowest common ancestor container (done in
 
 ## Known limitations / roadmap
 
-- Expressions aren't evaluated (`count = var.n` → "×N"); `.tf.json` unsupported.
+- Terraform expressions are evaluated best-effort (`src/core/hcl/`, see `src/core/CLAUDE.md`):
+  known `count` / `for_each` expand into instances; values only known after apply stay
+  unknown ("×N"). `.tf.json` unsupported.
 - CloudFormation, GitHub Actions — not yet (adapters planned; landing page lists
   them as "coming soon"). Remote Compose includes aren't fetched. Helm charts and
   Kustomize are rendered in the browser (`core/render/`), best effort.
