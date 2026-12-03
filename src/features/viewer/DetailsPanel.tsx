@@ -556,6 +556,8 @@ const ORDER_TEXT: Record<Project['primary'], string> = {
   dockerfile: 'BuildKit builds a stage once the stages it uses are done, and builds independent stages in parallel.',
   tfplan:
     'Applying the saved plan: only objects that change are steps. Creates, updates and replacements wait for what they use; a delete waits until everything that used the object has changed or gone, so deletions run in reverse dependency order. Items in the same step run in parallel. (Real Terraform starts each operation as soon as it may, so treat the steps as order, not timing.)',
+  cloudformation:
+    'CloudFormation creates a resource once everything it references (Ref, Fn::GetAtt, Fn::Sub) and everything in its DependsOn exists, and creates independent resources in parallel. A nested stack is created as one unit with its own steps inside. Deleting the stack runs the same steps in reverse.',
   kubernetes: 'kubectl apply sends every object at once and the cluster reconciles them; the steps show a safe order: namespaces, then config, secrets and accounts, then workloads, then the Services, Ingresses and autoscalers that point at them.',
 }
 
