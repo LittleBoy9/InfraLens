@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, FileCode, Search, X } from 'lucide-react'
-import type { Project, InfraNode } from '../../core/model/build'
+import { ROOT_KIND_TEXT, type Project, type InfraNode } from '../../core/model/build'
 import { CATEGORIES, type Category } from '../../core/model/catalog'
 import { Icon } from '../../components/Icon'
 import { kindColor } from './diagram/kindColor'
@@ -153,10 +153,14 @@ export function Sidebar({ project, query, onQuery, onSubmitSearch, selected, onP
               <button key={f.path} className={`file-row ${openFile === f.path ? 'on' : ''}`} title={`Open ${f.path}`} aria-current={openFile === f.path ? 'true' : undefined} onClick={() => onOpenFile(f.path)}>
                 <FileCode size={14} />
                 <span className="file-path mono">{f.path}</span>
-                <span className="chip">{f.path.endsWith('.tfvars') ? 'values' : `${f.count} blocks`}</span>
+                <span className="chip">{f.path.endsWith('.tfvars') ? 'values' : project.renderInputs.has(f.path) ? 'input' : project.rendered.has(f.path) ? `rendered · ${f.count}` : `${f.count} blocks`}</span>
               </button>
             ))}
-            {project.rootDir ? <div className="empty-note">Root module: <code>{project.rootDir}</code></div> : null}
+            {project.rootDir ? (
+              <div className="empty-note">
+                {ROOT_KIND_TEXT[project.rootKind].label}: <code>{project.rootDir}</code>
+              </div>
+            ) : null}
           </div>
         )}
       </div>

@@ -43,10 +43,17 @@ Every format becomes the same graph of `InfraNode`s:
   `docker compose up`, "Creating" vs "Starting").
 
 `buildProject(files, chosenRoot?)`:
+0. **Pre-render** (`render/index.ts` `renderSources`): Kustomize overlays and Helm
+   charts become synthetic manifest files (see "Renderers" below). They are added to
+   `project.files` (`project.rendered` path → `{tool, from, note}`); every uploaded file a
+   renderer read is in `project.renderInputs` (path → tool) and is never given to an
+   adapter (no standalone duplicates of bases, patches, templates, values).
 1. `detectFormat` per file (`adapters/detect.ts`; YAML is Compose only if it has a
-   top-level `services:` and no `apiVersion/kind/jobs/on/stages`; Kubernetes if
-   it has top-level `apiVersion:` + `kind:`, except Chart.yaml / values.yaml,
-   kubeconfig `kind: Config`, Kustomize and tool configs — `isKubernetesYaml`).
+   top-level `services:` and no `apiVersion/kind/jobs/on/stages`; `values*.yaml` is never
+   Compose; Kubernetes if it has top-level `apiVersion:` + `kind:`, except values.yaml,
+   kubeconfig `kind: Config` and tool configs — `isKubernetesYaml`. `Chart.yaml`,
+   kustomization files and chart templates (`templates/*.tpl`, `templates/*.yaml` with
+   `{{ }}`) are claimed as Kubernetes so uploads of only a chart / overlay are accepted).
 2. Strips a UTF-8 BOM, runs adapters (each wrapped in try/catch: an adapter
    exception becomes `project.errors` entries, never a crash; Dockerfiles run
    per file), merges nodes, drops deps to missing nodes.
@@ -58,6 +65,9 @@ Every format becomes the same graph of `InfraNode`s:
    Uses `n.applyAfter ?? n.deps` per node.
 4. `primary` format = most creatable nodes → `project.verbs` (an adapter may return
    `verbs` to override its format's wording; empty `downLabel` hides the reverse run).
+5. Root choice: Terraform's root module (`rootKind: 'module'`) wins; otherwise a
+   Kustomize overlay (`'overlay'`), otherwise a Helm values file (`'values'`).
+   `ROOT_KIND_TEXT` words the top-bar selector and sidebar.
 
 ## Adapters
 
@@ -100,7 +110,8 @@ All return `AdapterResult { nodes, errors, unresolved, providers?, rootDir?, roo
   final image doesn't need are `creatable:false` ("skipped by BuildKit").
 - `kubernetes.ts` — all manifests in one run (selectors cross files).
   `parseAllDocuments` + `LineCounter` (per document, `kind: List` items get their
-  own lines). Files with `{{ }}` are Helm templates: one error, file skipped.
+  own lines). Files with `{{ }}` that aren't renderer output (`opts.rendered`) are
+  Helm templates outside a chart: one error, file skipped.
   Missing `metadata.name`, non-map documents, YAML errors, duplicates → `errors`,
   never a crash; empty docs are ignored. Edge semantics (apply order, traffic
   flows against the arrows like Compose `depends_on`): every namespaced object
@@ -148,6 +159,38 @@ All return `AdapterResult { nodes, errors, unresolved, providers?, rootDir?, roo
 4. Wire it in `buildProject`; add cross-format links there if any.
 5. `CodeView` language (`project.langOf`) and a sample in `src/samples/` +
    assertions in `model/build.test.ts`; landing `FORMATS` list.
+
+## Renderers (`render/`)
+
+Pure TS, run before the adapters; output paths come from `freePath` (never collide
+with an upload). Errors go to `project.errors` with the input's file/line; a renderer
+never throws.
+
+- `kustomize.ts` — every kustomization (`kustomization.yaml|yml`, `Kustomization`) is
+  built like `kustomize build` into `<dir>/rendered/kustomize-build.yaml` (one stream,
+  each object preceded by `# Source: <file>`). Order per level: resources/bases →
+  components (built on top of the accumulated objects) → generators → SMP patches →
+  `patches` → namespace → prefix/suffix (`renameRefs`, the reference list is in the file
+  header) → labels → annotations → `patchesJson6902` → replicas → images; name hash
+  suffixes (sha256, kustomize's encoding) are added once at the root, refs follow.
+  Objects keep every name they had (`names`), so patches/replicas may use the old one.
+  Roots = kustomizations no other one uses; roots that read a common file are overlays
+  of one app → `rootCandidates` (first sorted is the default), unrelated roots all build.
+- `patch.ts` — `strategicMerge` (maps merge, `null` deletes, merge keys per list in
+  `MERGE_KEYS`, `$patch: delete|replace`) and `jsonPatch` (RFC 6902, throws readable errors).
+- `gotemplate.ts` — Go `text/template` lexer/parser/evaluator + Sprig/Helm functions
+  (`Engine.builtins`). Errors are `TemplateError(message, file, line)`; unknown
+  functions are errors, never silently empty. Data methods (`.Files.Get`,
+  `.Capabilities.APIVersions.Has`) are own non-enumerable functions; field access only
+  reads own keys. Missing keys print as empty (Helm's `missingkey=zero` behaviour).
+- `helm.ts` — charts = `Chart.yaml` folders not inside another chart's `charts/`.
+  Values: `values.yaml` ⊕ chosen `values-*.yaml` (`rootCandidates` when a chart has
+  several) ⊕ what a parent passes (subchart by name/alias, `global`, `condition`).
+  All templates of a chart and its subcharts share one define namespace (parent wins);
+  each template file is also a define named `<chart>/templates/<file>`. Output:
+  `<chart>/rendered/templates/<file>` with a `# Source:` header; empty output (switched
+  off by values) is dropped. Library charts render nothing.
+- Tests: `render/*.test.ts`; samples `samples/helm.ts`, `samples/kustomize.ts`.
 
 ## Catalog (`model/catalog.ts`)
 
@@ -232,7 +275,7 @@ plus `issuesByNode` / `countBySeverity` for the UI.
   `attributes`/`blocks`; Compose, Dockerfile and Kubernetes rules re-read
   `project.files` (adapter attributes are masked/truncated) and map back to the
   adapter's ids. Kubernetes: `k8sObjects` (per document, `kind: List` items,
-  Helm templates skipped) and pod-spec helpers per workload kind; a container's
+  Helm templates and `renderInputs` skipped, rendered files read) and pod-spec helpers per workload kind; a container's
   `securityContext` wins over the pod's; `$(VAR)` env values are references.
 - Secret detection (`secrets.ts`) builds on `looksSecret` but is stricter
   (`auth`-only names and metadata like `password_length`, `*_FILE` don't count).

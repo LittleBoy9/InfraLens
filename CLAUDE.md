@@ -62,7 +62,8 @@ No Tailwind, no CSS-in-JS: plain CSS files with design tokens.
 src/
   main.tsx, App.tsx        screen switch: landing | viewer (Workspace) | builder (viewer + builder are React.lazy)
   screens.ts               the lazy import()s for viewer/builder + preloadScreen()
-  core/                    pure TS, NO React — parser, adapters, graph model, layout, export, checks/ (security hints) (see src/core/CLAUDE.md)
+  core/                    pure TS, NO React — parser, adapters, graph model, layout, export, checks/ (security hints),
+                           render/ (Helm + Kustomize → manifests before the adapters) (see src/core/CLAUDE.md)
   features/
     landing/               Landing.tsx, HeroDemo.tsx (animated code→diagram demo), landing.css
     viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, ExportMenu + exportDiagram.ts, diagram/ (React Flow canvas),
@@ -221,9 +222,9 @@ and each edge placed in its lowest common ancestor container (done in
 ## Known limitations / roadmap
 
 - Expressions aren't evaluated (`count = var.n` → "×N"); `.tf.json` unsupported.
-- Helm (templates are reported, not rendered), Kustomize, CloudFormation,
-  GitHub Actions — not yet (adapters planned; landing page lists them as
-  "coming soon"). Remote Compose includes aren't fetched.
+- CloudFormation, GitHub Actions — not yet (adapters planned; landing page lists
+  them as "coming soon"). Remote Compose includes aren't fetched. Helm charts and
+  Kustomize are rendered in the browser (`core/render/`), best effort.
 - The builder's load test is a model; *real* numbers need the optional local helper
   (Docker + k6). Its placeholder servers stand in for app code the builder doesn't
   have, so it measures proxy / network / container limits, not the user's app.
