@@ -363,3 +363,170 @@ export function k8sKindInfo(kind: string, apiVersion = ''): K8sKindInfo {
     desc: `A "${kind}" object${apiVersion ? ` (${apiVersion})` : ''}. Not a built-in Kubernetes kind, so it is most likely a custom resource handled by an operator or add-on.`,
   }
 }
+
+// ---------------------------------------------------------------- AWS CloudFormation / SAM (by resource type)
+
+/** CloudFormation types with a Terraform twin: reuse its catalog entry, glue flag and container rank */
+const CFN_TO_TF: Record<string, string> = {
+  'AWS::EC2::VPC': 'aws_vpc',
+  'AWS::EC2::Subnet': 'aws_subnet',
+  'AWS::EC2::InternetGateway': 'aws_internet_gateway',
+  'AWS::EC2::NatGateway': 'aws_nat_gateway',
+  'AWS::EC2::EIP': 'aws_eip',
+  'AWS::EC2::RouteTable': 'aws_route_table',
+  'AWS::EC2::Route': 'aws_route',
+  'AWS::EC2::SubnetRouteTableAssociation': 'aws_route_table_association',
+  'AWS::EC2::VPCEndpoint': 'aws_vpc_endpoint',
+  'AWS::EC2::VPCPeeringConnection': 'aws_vpc_peering_connection',
+  'AWS::EC2::NetworkAcl': 'aws_network_acl',
+  'AWS::EC2::SecurityGroup': 'aws_security_group',
+  'AWS::EC2::SecurityGroupIngress': 'aws_vpc_security_group_ingress_rule',
+  'AWS::EC2::SecurityGroupEgress': 'aws_vpc_security_group_egress_rule',
+  'AWS::EC2::Instance': 'aws_instance',
+  'AWS::EC2::LaunchTemplate': 'aws_launch_template',
+  'AWS::EC2::KeyPair': 'aws_key_pair',
+  'AWS::EC2::Volume': 'aws_ebs_volume',
+  'AWS::AutoScaling::AutoScalingGroup': 'aws_autoscaling_group',
+  'AWS::Lambda::Function': 'aws_lambda_function',
+  'AWS::Lambda::Permission': 'aws_lambda_permission',
+  'AWS::ECS::Cluster': 'aws_ecs_cluster',
+  'AWS::ECS::Service': 'aws_ecs_service',
+  'AWS::ECS::TaskDefinition': 'aws_ecs_task_definition',
+  'AWS::ECR::Repository': 'aws_ecr_repository',
+  'AWS::EKS::Cluster': 'aws_eks_cluster',
+  'AWS::EKS::Nodegroup': 'aws_eks_node_group',
+  'AWS::ElasticLoadBalancingV2::LoadBalancer': 'aws_lb',
+  'AWS::ElasticLoadBalancingV2::TargetGroup': 'aws_lb_target_group',
+  'AWS::ElasticLoadBalancingV2::Listener': 'aws_lb_listener',
+  'AWS::ElasticLoadBalancingV2::ListenerRule': 'aws_lb_listener_rule',
+  'AWS::S3::Bucket': 'aws_s3_bucket',
+  'AWS::S3::BucketPolicy': 'aws_s3_bucket_policy',
+  'AWS::EFS::FileSystem': 'aws_efs_file_system',
+  'AWS::RDS::DBInstance': 'aws_db_instance',
+  'AWS::RDS::DBSubnetGroup': 'aws_db_subnet_group',
+  'AWS::RDS::DBCluster': 'aws_rds_cluster',
+  'AWS::DynamoDB::Table': 'aws_dynamodb_table',
+  'AWS::ElastiCache::CacheCluster': 'aws_elasticache_cluster',
+  'AWS::IAM::Role': 'aws_iam_role',
+  'AWS::IAM::ManagedPolicy': 'aws_iam_policy',
+  'AWS::IAM::InstanceProfile': 'aws_iam_instance_profile',
+  'AWS::IAM::User': 'aws_iam_user',
+  'AWS::KMS::Key': 'aws_kms_key',
+  'AWS::SecretsManager::Secret': 'aws_secretsmanager_secret',
+  'AWS::CertificateManager::Certificate': 'aws_acm_certificate',
+  'AWS::SQS::Queue': 'aws_sqs_queue',
+  'AWS::SNS::Topic': 'aws_sns_topic',
+  'AWS::SNS::Subscription': 'aws_sns_topic_subscription',
+  'AWS::Logs::LogGroup': 'aws_cloudwatch_log_group',
+  'AWS::CloudWatch::Alarm': 'aws_cloudwatch_metric_alarm',
+  'AWS::Events::Rule': 'aws_cloudwatch_event_rule',
+  'AWS::Route53::HostedZone': 'aws_route53_zone',
+  'AWS::Route53::RecordSet': 'aws_route53_record',
+  'AWS::CloudFront::Distribution': 'aws_cloudfront_distribution',
+  'AWS::ApiGateway::RestApi': 'aws_api_gateway_rest_api',
+  'AWS::ApiGatewayV2::Api': 'aws_apigatewayv2_api',
+}
+
+/** CloudFormation-only types (and SAM); `glue` = only connects two other resources */
+const CFN_EXACT: Record<string, Entry & { glue?: boolean }> = {
+  'AWS::EC2::VPCGatewayAttachment': { name: 'Gateway Attachment', cat: 'network', desc: 'Attaches an internet (or VPN) gateway to the VPC. Until it exists, routes through the gateway do not work.', icon: 'Link2', glue: true },
+  'AWS::EC2::SubnetNetworkAclAssociation': { name: 'Network ACL Association', cat: 'security', desc: 'Applies a network ACL to a subnet.', icon: 'Link2', glue: true },
+  'AWS::EC2::GatewayRouteTableAssociation': { name: 'Gateway Route Table Association', cat: 'network', desc: 'Connects a gateway to a route table (edge routing).', icon: 'Link2', glue: true },
+  'AWS::IAM::Policy': { name: 'IAM Policy', cat: 'identity', desc: 'A policy document attached directly to roles, users or groups, granting the actions it lists.', icon: 'FileText' },
+  'AWS::IAM::UserToGroupAddition': { name: 'Group Membership', cat: 'identity', desc: 'Adds IAM users to a group.', icon: 'Link2', glue: true },
+  'AWS::SQS::QueuePolicy': { name: 'Queue Policy', cat: 'identity', desc: 'Says who may send to or read from the queue (e.g. an SNS topic or another account).', icon: 'KeyRound' },
+  'AWS::SNS::TopicPolicy': { name: 'Topic Policy', cat: 'identity', desc: 'Says who may publish to or subscribe to the topic.', icon: 'KeyRound' },
+  'AWS::Lambda::EventSourceMapping': { name: 'Event Source Mapping', cat: 'serverless', desc: 'Polls a queue or stream (SQS, Kinesis, DynamoDB Streams …) and invokes a Lambda function with batches of records.', icon: 'Plug' },
+  'AWS::Lambda::LayerVersion': { name: 'Lambda Layer', cat: 'serverless', desc: 'Shared code or libraries that Lambda functions can include.', icon: 'Layers' },
+  'AWS::Lambda::Url': { name: 'Function URL', cat: 'serverless', desc: 'A dedicated HTTPS endpoint that invokes a Lambda function directly.', icon: 'Globe' },
+  'AWS::ApiGateway::Resource': { name: 'API Path', cat: 'serverless', desc: 'A path segment (e.g. /orders) in a REST API.', icon: 'Route' },
+  'AWS::ApiGateway::Method': { name: 'API Method', cat: 'serverless', desc: 'An HTTP method on an API path and the backend (integration) it calls.', icon: 'Route' },
+  'AWS::ApiGateway::Deployment': { name: 'API Deployment', cat: 'serverless', desc: 'A snapshot of the REST API that a stage serves.', icon: 'Package' },
+  'AWS::ApiGateway::Stage': { name: 'API Stage', cat: 'serverless', desc: 'A named, callable version of the API (e.g. prod) with its own URL and settings.', icon: 'Globe' },
+  'AWS::ApiGatewayV2::Stage': { name: 'API Stage', cat: 'serverless', desc: 'A named, callable version of the HTTP API with its own URL.', icon: 'Globe' },
+  'AWS::ApiGatewayV2::Route': { name: 'API Route', cat: 'serverless', desc: 'Maps a method and path (e.g. GET /orders) to an integration.', icon: 'Route' },
+  'AWS::ApiGatewayV2::Integration': { name: 'API Integration', cat: 'serverless', desc: 'The backend an HTTP API route calls (a Lambda function, an HTTP URL …).', icon: 'Plug' },
+  'AWS::StepFunctions::StateMachine': { name: 'Step Functions', cat: 'serverless', desc: 'A workflow that runs steps (Lambda calls, waits, branches, retries) in order and keeps track of each run.', icon: 'Waypoints' },
+  'AWS::Events::EventBus': { name: 'Event Bus', cat: 'messaging', desc: 'An EventBridge bus that receives events and routes them to targets through rules.', icon: 'MessageSquare' },
+  'AWS::Scheduler::Schedule': { name: 'Schedule', cat: 'messaging', desc: 'Runs a target (Lambda, Step Functions …) on a schedule.', icon: 'Timer' },
+  'AWS::Kinesis::Stream': { name: 'Kinesis Stream', cat: 'messaging', desc: 'A real-time data stream that many consumers can read in order.', icon: 'MessageSquare' },
+  'AWS::ElastiCache::ReplicationGroup': { name: 'ElastiCache Cluster', cat: 'database', desc: 'Managed Redis/Valkey with replicas and automatic failover.', icon: 'Database' },
+  'AWS::ElastiCache::SubnetGroup': { name: 'Cache Subnet Group', cat: 'database', desc: 'Tells ElastiCache which subnets the cache nodes may use.', icon: 'LayoutGrid' },
+  'AWS::EFS::MountTarget': { name: 'EFS Mount Target', cat: 'storage', desc: 'A network endpoint in a subnet through which instances mount the file system.', icon: 'Plug' },
+  'AWS::ECS::CapacityProvider': { name: 'ECS Capacity Provider', cat: 'container', desc: 'Tells ECS where tasks get compute from (an Auto Scaling group or Fargate).', icon: 'Server' },
+  'AWS::ApplicationAutoScaling::ScalableTarget': { name: 'Scalable Target', cat: 'compute', desc: 'Registers something (an ECS service, a DynamoDB table …) for automatic scaling between a minimum and a maximum.', icon: 'Gauge' },
+  'AWS::ApplicationAutoScaling::ScalingPolicy': { name: 'Scaling Policy', cat: 'compute', desc: 'Scales a target in or out based on a metric (e.g. keep CPU at 60%).', icon: 'Gauge' },
+  'AWS::AutoScaling::ScalingPolicy': { name: 'Scaling Policy', cat: 'compute', desc: 'Adds or removes instances from an Auto Scaling group based on a metric.', icon: 'Gauge' },
+  'AWS::WAFv2::WebACL': { name: 'Web ACL (WAF)', cat: 'security', desc: 'Web application firewall rules that filter HTTP requests before they reach a load balancer, API or CDN.', icon: 'Shield' },
+  'AWS::WAFv2::WebACLAssociation': { name: 'WAF Association', cat: 'security', desc: 'Applies a WAF web ACL to a load balancer or API.', icon: 'Link2', glue: true },
+  'AWS::Cognito::UserPool': { name: 'Cognito User Pool', cat: 'identity', desc: 'A user directory: sign-up, sign-in and tokens for the users of your app.', icon: 'UserRound' },
+  'AWS::Cognito::UserPoolClient': { name: 'User Pool Client', cat: 'identity', desc: 'An app allowed to sign users in against a Cognito user pool.', icon: 'KeyRound' },
+  'AWS::SSM::Parameter': { name: 'SSM Parameter', cat: 'utility', desc: 'A value in Systems Manager Parameter Store that apps and other stacks can read.', icon: 'FileText' },
+  'AWS::KMS::Alias': { name: 'KMS Alias', cat: 'security', desc: 'A friendly name (alias/…) for a KMS key.', icon: 'Hash' },
+  'AWS::CloudFront::OriginAccessControl': { name: 'Origin Access Control', cat: 'security', desc: 'Lets CloudFront read from a private S3 bucket so the bucket itself can stay closed.', icon: 'Lock' },
+  'AWS::CloudFormation::Stack': { name: 'Nested Stack', cat: 'other', desc: 'Deploys another CloudFormation template as a child stack. Its outputs can be read with Fn::GetAtt Stack.Outputs.Name.', icon: 'Package' },
+  'AWS::CloudFormation::WaitConditionHandle': { name: 'Wait Condition Handle', cat: 'utility', desc: 'A pre-signed URL an instance calls to signal that it finished setting up.', icon: 'Timer' },
+  'AWS::CloudFormation::WaitCondition': { name: 'Wait Condition', cat: 'utility', desc: 'Pauses the deploy until a signal arrives (or a timeout), e.g. from a booting instance.', icon: 'Timer' },
+  'AWS::CloudFormation::CustomResource': { name: 'Custom Resource', cat: 'utility', desc: 'Runs your own code (usually a Lambda function named by ServiceToken) when the stack is created, updated or deleted.', icon: 'Puzzle' },
+  // hidden in the Easy view like glue: it creates nothing anyone uses
+  'AWS::CDK::Metadata': { name: 'CDK Metadata', cat: 'utility', desc: 'Version information the AWS CDK adds to synthesized templates. It creates nothing you use.', icon: 'FileText', glue: true },
+  // ---- SAM (Transform: AWS::Serverless-2016-10-31)
+  'AWS::Serverless::Function': { name: 'Serverless Function', cat: 'serverless', desc: 'A SAM function: SAM turns it into a Lambda function, an IAM execution role (unless Role is set) and the triggers listed under Events (API routes, queues, schedules …).', icon: 'Zap' },
+  'AWS::Serverless::Api': { name: 'Serverless REST API', cat: 'serverless', desc: 'A SAM REST API: becomes an API Gateway REST API, a deployment and a stage. Functions add routes to it through their Api events.', icon: 'Plug' },
+  'AWS::Serverless::HttpApi': { name: 'Serverless HTTP API', cat: 'serverless', desc: 'A SAM HTTP API (API Gateway v2): cheaper and simpler than a REST API. Functions add routes through their HttpApi events.', icon: 'Plug' },
+  'AWS::Serverless::SimpleTable': { name: 'Simple Table', cat: 'database', desc: 'A SAM shortcut for a DynamoDB table with a single primary key.', icon: 'Database' },
+  'AWS::Serverless::StateMachine': { name: 'Serverless State Machine', cat: 'serverless', desc: 'A SAM Step Functions workflow, with its role and triggers.', icon: 'Waypoints' },
+  'AWS::Serverless::LayerVersion': { name: 'Lambda Layer', cat: 'serverless', desc: 'Shared code or libraries that Lambda functions can include.', icon: 'Layers' },
+  'AWS::Serverless::Application': { name: 'Serverless Application', cat: 'other', desc: 'Deploys a nested application (from the Serverless Application Repository or a local template) as a child stack.', icon: 'Package' },
+  'AWS::Serverless::Connector': { name: 'SAM Connector', cat: 'identity', desc: 'Grants one resource permission to use another (e.g. a function writing to a table); SAM writes the IAM policy.', icon: 'Link2', glue: true },
+}
+
+export interface CfnTypeInfo extends TypeInfo {
+  /** only connects two other resources: drawn as an edge in the Easy view */
+  glue: boolean
+  /** container nesting rank (VPC 2 > subnet 3) */
+  rank?: number
+}
+
+const cfnCache = new Map<string, CfnTypeInfo>()
+const spaced = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+const snake = (s: string) => spaced(s).replace(/ /g, '_').toLowerCase()
+
+/** friendly info for a CloudFormation resource type (`AWS::EC2::VPC`, `AWS::Serverless::Function`, `Custom::Seeder`) */
+export function cfnTypeInfo(type: string): CfnTypeInfo {
+  const hit = cfnCache.get(type)
+  if (hit) return hit
+  let info: CfnTypeInfo
+  const tf = Object.hasOwn(CFN_TO_TF, type) ? CFN_TO_TF[type] : undefined
+  const exact = Object.hasOwn(CFN_EXACT, type) ? CFN_EXACT[type] : undefined
+  if (exact) {
+    info = { friendly: exact.name, category: exact.cat, description: exact.desc, icon: exact.icon ?? CATEGORIES[exact.cat].icon, provider: 'aws', glue: !!exact.glue }
+  } else if (tf) {
+    info = { ...typeInfo(tf), provider: 'aws', glue: GLUE_PATTERN.test(tf), rank: Object.hasOwn(CONTAINER_RANK, tf) ? CONTAINER_RANK[tf] : undefined }
+  } else if (/^Custom::./.test(type)) {
+    const name = spaced(type.slice('Custom::'.length))
+    info = {
+      friendly: `Custom: ${name}`,
+      category: 'utility',
+      description: `A custom resource ("${name}"): your own code, usually a Lambda function named by ServiceToken, runs when the stack is created, updated or deleted.`,
+      icon: 'Puzzle',
+      provider: 'aws',
+      glue: false,
+    }
+  } else {
+    // AWS::Service::Resource → the Terraform rules on aws_service_resource pick a category
+    const [vendor = '', service = '', resource = ''] = type.split('::')
+    const generic = typeInfo(`aws_${snake(service)}_${snake(resource)}`)
+    const alexa = vendor === 'Alexa'
+    info = {
+      friendly: resource ? `${service} ${spaced(resource)}` : type,
+      category: generic.category,
+      description: `An ${alexa ? 'Alexa' : 'AWS'} "${type}" resource (${CATEGORIES[generic.category].label.toLowerCase()}).`,
+      icon: generic.icon,
+      provider: alexa ? 'alexa' : 'aws',
+      glue: /(Association|Attachment)$/.test(resource),
+    }
+  }
+  cfnCache.set(type, info)
+  return info
+}
