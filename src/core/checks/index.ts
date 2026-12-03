@@ -1,8 +1,10 @@
 /**
  * Static best-practice / security hints. Pure, offline, no rule database:
  * every rule lives in this folder as data (id, severity, texts) plus a small
- * check. Rules only fire on literal values in the code; expressions and
- * `${VAR}` references are never evaluated, so they are never flagged.
+ * check. Rules only fire on values the code itself fixes: literals (and, for
+ * Terraform, expressions that fold to a constant without any root variable —
+ * see checks/terraform.ts). Inputs that can change at deploy time (`var.x`,
+ * `${VAR}`, `$ARG`) are never flagged.
  */
 import type { Project } from '../model/build'
 import { TERRAFORM_RULES } from './terraform'
@@ -33,6 +35,12 @@ export function runChecks(project: Project, rules: Rule[] = RULES): Finding[] {
       const id = `${rule.id}|${h.nodeId}|${h.line ?? ''}|${h.title ?? ''}`
       if (seen.has(id)) continue
       seen.add(id)
+      // copies of one count / for_each block share their code: report a finding once, on the first copy
+      if (node.instanceOf) {
+        const once = `${rule.id}|${node.instanceOf}|${h.file ?? node.file}|${h.line ?? ''}|${h.title ?? ''}`
+        if (seen.has(once)) continue
+        seen.add(once)
+      }
       out.push({
         id,
         ruleId: rule.id,
