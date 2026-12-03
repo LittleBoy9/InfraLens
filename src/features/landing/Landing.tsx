@@ -11,7 +11,9 @@ import { azureSample } from '../../samples/azure'
 import { gcpSample } from '../../samples/gcp'
 import { dockerSample } from '../../samples/docker'
 import { kubernetesSample } from '../../samples/kubernetes'
+import { cloudformationSample } from '../../samples/cloudformation'
 import { detectFormat } from '../../core/adapters/detect'
+import { FAQ } from '../../lib/seo'
 import './landing.css'
 
 interface Props {
@@ -29,6 +31,7 @@ const SAMPLES = [
   { id: 'azure', name: 'Azure AKS platform', desc: 'Resource group, VNet, AKS, ACR, PostgreSQL Flexible Server, Key Vault.', files: azureSample, tag: 'terraform', stats: '15 resources · 5 steps' },
   { id: 'gcp', name: 'GCP serverless', desc: 'Cloud Run, Pub/Sub, Cloud SQL, a local module and a registry module.', files: gcpSample, tag: 'opentofu', stats: '10 resources · 2 modules' },
   { id: 'kubernetes', name: 'Kubernetes shop', desc: 'Namespace, web and API Deployments, autoscaler, Postgres StatefulSet, Secrets, Ingress with TLS.', files: kubernetesSample, tag: 'kubernetes', stats: '15 objects · 5 steps' },
+  { id: 'cloudformation', name: 'CloudFormation web stack', desc: 'VPC with NAT, ALB, ECS Fargate service, RDS PostgreSQL, S3, parameters, a condition and exports.', files: cloudformationSample, tag: 'cloudformation', stats: '34 resources · 8 steps' },
 ]
 
 const FORMATS: { name: string; ext: string; soon?: boolean }[] = [
@@ -40,8 +43,8 @@ const FORMATS: { name: string; ext: string; soon?: boolean }[] = [
   { name: 'Kubernetes', ext: 'manifests .yaml' },
   { name: 'Helm', ext: 'Chart.yaml' },
   { name: 'Kustomize', ext: 'kustomization.yaml' },
-  { name: 'CloudFormation', ext: 'template.yaml', soon: true },
-  { name: 'GitHub Actions', ext: 'workflows/', soon: true },
+  { name: 'CloudFormation', ext: 'template.yaml' },
+  { name: 'GitHub Actions', ext: '.github/workflows' },
 ]
 
 /** fade sections in as they scroll into view */
@@ -137,6 +140,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
             <button onClick={() => go('formats')}>Formats</button>
             <button onClick={() => go('how')}>How it works</button>
             <button onClick={() => go('examples')}>Examples</button>
+            <button onClick={() => go('faq')}>FAQ</button>
           </nav>
           <div className="lp-nav-right">
             <button className="btn ghost icon" onClick={onTheme} title="Toggle theme" aria-label="Toggle theme">
@@ -405,6 +409,24 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
         </div>
       </section>
 
+      {/* ------------------------------------------------ faq (same text as the JSON-LD FAQPage, src/lib/seo.ts) */}
+      <section id="faq" className="lp-section">
+        <div className="lp-wrap">
+          <div className="lp-section-head reveal">
+            <span className="lp-num">05</span>
+            <h2>Questions people ask.</h2>
+          </div>
+          <div className="lp-faq">
+            {FAQ.map((f) => (
+              <details key={f.q} className="lp-faq-item">
+                <summary>{f.q}</summary>
+                <p>{f.a.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* ------------------------------------------------ final cta */}
       <section className="lp-final reveal">
         <div className="lp-wrap lp-final-in">
@@ -450,7 +472,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
         >
           <div className="modal" role="dialog" aria-modal="true" aria-labelledby="paste-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <b id="paste-title">Paste Terraform, plan JSON, Compose, Dockerfile or Kubernetes code</b>
+              <b id="paste-title">Paste Terraform, plan JSON, Compose, Dockerfile, Kubernetes or CloudFormation code</b>
               <span className="muted">The format is detected automatically.</span>
             </div>
             <textarea
@@ -479,7 +501,8 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
 
 /** pick a file name so the right reader handles pasted code */
 function guessPasteName(code: string) {
-  if (/^\s*\{/.test(code)) return 'plan.json'
+  if (/^\s*\{/.test(code)) return /"AWSTemplateFormatVersion"|"Type"\s*:\s*"(AWS|Alexa|Custom)::/.test(code) ? 'template.json' : 'plan.json'
+  if (/^(AWSTemplateFormatVersion|Resources|Transform)\s*:/m.test(code) && /\bAWS::/.test(code)) return 'template.yaml'
   if (/^\s*(#.*\n\s*)*(ARG\s.*\n\s*)*FROM\s/i.test(code)) return 'Dockerfile'
   if (/^services\s*:/m.test(code)) return 'compose.yaml'
   if (/^apiVersion\s*:/m.test(code) && /^kind\s*:/m.test(code)) return 'manifest.yaml'

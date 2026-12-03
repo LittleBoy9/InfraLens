@@ -2,7 +2,32 @@
   "name": "infralens",
   "private": true,
   "version": "0.1.0",
-  "description": "Visualize, simulate and load-test infrastructure code (Terraform/OpenTofu, Docker Compose, Dockerfile) entirely in the browser.",
+  "description": "Turn Terraform, OpenTofu, Docker Compose, Dockerfiles, Kubernetes, Helm and Kustomize into interactive architecture diagrams. Simulate deploys, find security issues, design stacks. Runs entirely in the browser.",
+  "license": "AGPL-3.0-only",
+  "homepage": "https://littleboy9.github.io/InfraLens/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LittleBoy9/InfraLens.git"
+  },
+  "bugs": {
+    "url": "https://github.com/LittleBoy9/InfraLens/issues"
+  },
+  "keywords": [
+    "infrastructure-as-code",
+    "terraform",
+    "opentofu",
+    "docker-compose",
+    "dockerfile",
+    "kubernetes",
+    "helm",
+    "kustomize",
+    "architecture-diagram",
+    "diagram",
+    "visualization",
+    "devops",
+    "iac",
+    "security"
+  ],
   "type": "module",
   "scripts": {
     "dev": "vite",

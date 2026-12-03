@@ -12,6 +12,12 @@ export interface HclAttribute {
   name: string
   expr: string
   line: number
+  /**
+   * set by the Terraform adapter: the value as an HCL literal when `expr` folds to a
+   * constant the code itself fixes (locals, literals, module arguments — never root
+   * variables, count/each or resources). The security checks read this.
+   */
+  constValue?: string
 }
 
 export interface HclBlock {

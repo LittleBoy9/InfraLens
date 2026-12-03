@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Eye, FileCode, FileDiff, Footprints, Info, Layers, Radar, X } from 'lucide-react'
-import { FORMAT_LABEL, nodeLabel, isCreatable, isTerraformFamily, type Project, type InfraNode } from '../../core/model/build'
+import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Eye, FileCode, FileDiff, Footprints, Info, Layers, ListOrdered, Radar, X } from 'lucide-react'
+import { FORMAT_LABEL, displayAddr, nodeLabel, isCreatable, isTerraformFamily, type Project, type InfraNode } from '../../core/model/build'
 import { ACTION_LABEL, planSummary, planSummaryText, type PlannedChange } from '../../core/model/change'
 import { ChangeBadge } from './ChangeBadge'
 import { literalValue } from '../../core/parser/hcl'
@@ -11,6 +11,9 @@ import { maskSnippet } from '../../core/model/mask'
 import { kindColor } from './diagram/kindColor'
 import type { Finding } from '../../core/checks'
 import { IssuesOverview, NodeIssuesSection } from './Issues'
+import { StepsSection } from './StepsSection'
+import { RemoteIncludesOverview, RemoteNodeSection } from './remote/RemoteIncludes'
+import { REMOTE_INCLUDE_TYPE, type RemoteInclude } from '../../core/adapters/composeRemote'
 
 interface Props {
   project: Project
@@ -26,6 +29,9 @@ interface Props {
   findings: Finding[]
   hideLow: boolean
   onToggleLow: () => void
+  /** open the picker for a remote include's file / remove the files provided for it */
+  onProvideRemote: (r: RemoteInclude) => void
+  onRemoveRemote: (r: RemoteInclude) => void
 }
 
 const KIND_LABEL: Record<InfraNode['kind'], string> = {
@@ -66,7 +72,8 @@ function NodeRef({ project, id, onPick, extra }: { project: Project; id: string;
 }
 
 
-function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetailed, onOpenFile, findings, hideLow }: Props & { node: InfraNode }) {
+function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetailed, onOpenFile, findings, hideLow, onProvideRemote }: Props & { node: InfraNode }) {
+  const remote = node.type === REMOTE_INCLUDE_TYPE ? project.remoteIncludes.find((r) => r.nodeId === node.id) : undefined
   const nodeFindings = useMemo(() => findings.filter((f) => f.nodeId === node.id), [findings, node])
   const issueLines = useMemo(() => new Set(nodeFindings.filter((f) => f.file === node.file && f.line && (!hideLow || f.severity !== 'low')).map((f) => f.line!)), [nodeFindings, node, hideLow])
   const usedBy = useUsedBy(project)
@@ -101,6 +108,8 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
   const totalSteps = project.waves.length
   const color = kindColor(node)
   const hidden = !visibleIds.has(node.id)
+  const steps = node.blocks.filter((b) => b.type === 'step' && node.format === 'github-actions')
+  const blocks = node.blocks.filter((b) => !steps.includes(b))
   const attrs = node.attributes.filter((a) => !['description', 'type', 'sensitive', 'source', 'version'].includes(a.name) || node.kind === 'resource')
 
   return (
@@ -131,7 +140,11 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
         {node.kind === 'data' && isTerraformFamily(node.format) ? <p className="muted">Data sources are read during planning. They never create, change or delete anything.</p> : null}
         {node.count && node.format === 'terraform' ? (
           <p className="muted">
-            <Layers size={12} /> Created <b>{/^\d+$/.test(node.count.trim()) ? `${node.count.trim()} times` : 'multiple times'}</b> because of <code>count = {node.count}</code>.
+            <Layers size={12} /> Created <b>{node.instances !== undefined ? timesText(node.instances) : /^\d+$/.test(node.count.trim()) ? `${node.count.trim()} times` : 'multiple times'}</b> because of <code>count = {node.count}</code>.
+          </p>
+        ) : node.count && node.format === 'github-actions' ? (
+          <p className="muted">
+            <Layers size={12} /> Runs <b>{/^\d+$/.test(node.count) ? `${node.count} times` : 'several times'}</b>, once per matrix combination.
           </p>
         ) : node.count ? (
           <p className="muted">
@@ -147,11 +160,18 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
         ) : null}
         {node.forEach ? (
           <p className="muted">
-            <Layers size={12} /> One copy per item in <code>for_each = {node.forEach.length > 60 ? node.forEach.slice(0, 60) + '…' : node.forEach}</code>.
+            <Layers size={12} /> One copy per item in <code>for_each = {node.forEach.length > 60 ? node.forEach.slice(0, 60) + '…' : node.forEach}</code>
+            {node.instances !== undefined ? <> ({timesText(node.instances)})</> : null}.
+          </p>
+        ) : null}
+        {node.instanceOf ? (
+          <p className="muted">
+            <Layers size={12} /> Instance <code>{node.instanceKey}</code> of <code>{displayAddr(node.instanceOf)}</code>, one block in the code.
           </p>
         ) : null}
       </section>
 
+      {remote ? <RemoteNodeSection include={remote} onProvide={onProvideRemote} /> : null}
       {node.change ? <ChangeSection change={node.change} /> : null}
       <NodeIssuesSection findings={nodeFindings} hideLow={hideLow} />
 
@@ -187,11 +207,11 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
         ) : null}
         {node.modulePath.length ? (
           <div>
-            <span>Inside module</span>
-            <b className="mono">{node.modulePath.map((m) => m.replace(/.*module\./, '')).join(' › ')}</b>
+            <span>{isTerraformFamily(node.format) ? 'Inside module' : 'Inside'}</span>
+            <b className="mono">{node.modulePath.map((m) => (isTerraformFamily(node.format) ? m.replace(/.*module\./, '') : (project.nodes.get(m)?.name ?? m))).join(' › ')}</b>
           </div>
         ) : null}
-        {node.kind === 'module' ? (
+        {node.kind === 'module' && (isTerraformFamily(node.format) || node.source) ? (
           <div>
             <span>Source</span>
             <b className="mono">{node.source || '—'}</b>
@@ -201,6 +221,7 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
           <div>
             <span>Value</span>
             <b className="mono">{node.value === undefined ? 'not set' : node.secret ? '•••••••• (hidden)' : trim(node.value, 60)}</b>
+            {node.resolved && !node.secret ? <em className="mono">→ {trim(node.resolved, 80)}</em> : null}
             {node.valueFrom ? <em>from {node.valueFrom}</em> : null}
           </div>
         ) : null}
@@ -261,16 +282,24 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
           <div className="attr-table">
             {attrs.map((a) => {
               const lit = literalValue(a.expr)
+              // what the expression evaluates to (defaults / .tfvars / count.index …), next to it
+              const value = lit === undefined ? node.evaluated?.[a.name] : undefined
               return (
                 <div key={a.name + a.line} className="attr-row">
                   <span className="attr-k mono">{a.name}</span>
                   <span className={`attr-v mono ${lit === undefined ? 'expr' : ''}`} title={a.expr}>
                     {lit ?? trim(a.expr.replace(/\s+/g, ' '), 120)}
+                    {value !== undefined ? (
+                      <span className={`attr-eval ${value.startsWith('(') ? 'unknown' : ''}`} title={value}>
+                        <span aria-hidden="true">→ </span>
+                        {trim(value, 160)}
+                      </span>
+                    ) : null}
                   </span>
                 </div>
               )
             })}
-            {node.blocks.map((b, i) => (
+            {blocks.map((b, i) => (
               <div key={'b' + i} className="attr-row">
                 <span className="attr-k mono">{b.type === 'dynamic' ? `dynamic "${b.labels[0]}"` : b.type}</span>
                 <span className="attr-v muted">{`{ ${b.attributes.length} settings${b.blocks.length ? `, ${b.blocks.length} blocks` : ''} }`}</span>
@@ -279,6 +308,8 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
           </div>
         </section>
       ) : null}
+
+      {steps.length ? <StepsSection steps={steps} issueLines={issueLines} icon={<ListOrdered size={14} />} /> : null}
 
       {snippet ? (
         <section>
@@ -358,11 +389,13 @@ function ChangeSection({ change }: { change: PlannedChange }) {
   )
 }
 
+const timesText = (n: number) => (n === 0 ? 'no copies' : n === 1 ? 'once' : `${n} times`)
+
 function trim(s: string, n: number) {
   return s.length > n ? s.slice(0, n) + '…' : s
 }
 
-function Overview({ project, onPick, onStartSim, findings, hideLow, onToggleLow }: Props) {
+function Overview({ project, onPick, onStartSim, findings, hideLow, onToggleLow, onProvideRemote, onRemoveRemote }: Props) {
   // counts per kind of thing ("Services", "Build stages", "Resources" …), biggest first
   const counts = useMemo(() => {
     const m = new Map<string, number>()
@@ -418,6 +451,8 @@ function Overview({ project, onPick, onStartSim, findings, hideLow, onToggleLow 
         <Stat n={project.waves.length} label="Build steps" />
       </div>
 
+      <RemoteIncludesOverview project={project} onPick={onPick} onProvide={onProvideRemote} onRemove={onRemoveRemote} />
+
       <IssuesOverview project={project} findings={findings} hideLow={hideLow} onToggleLow={onToggleLow} onPick={onPick} />
 
       <section>
@@ -464,7 +499,7 @@ function Overview({ project, onPick, onStartSim, findings, hideLow, onToggleLow 
         </h4>
         <p className="muted">{stateOnly ? ORDER_TEXT.terraform : ORDER_TEXT[project.primary]}</p>
         <button className="btn primary full" onClick={onStartSim}>
-          ▶ Watch it build, step by step
+          {project.primary === 'github-actions' ? '▶ Watch a run, job by job' : '▶ Watch it build, step by step'}
         </button>
         <ol className="wave-list">
           {project.waves.map((w, i) => (
@@ -556,6 +591,10 @@ const ORDER_TEXT: Record<Project['primary'], string> = {
   dockerfile: 'BuildKit builds a stage once the stages it uses are done, and builds independent stages in parallel.',
   tfplan:
     'Applying the saved plan: only objects that change are steps. Creates, updates and replacements wait for what they use; a delete waits until everything that used the object has changed or gone, so deletions run in reverse dependency order. Items in the same step run in parallel. (Real Terraform starts each operation as soon as it may, so treat the steps as order, not timing.)',
+  cloudformation:
+    'CloudFormation creates a resource once everything it references (Ref, Fn::GetAtt, Fn::Sub) and everything in its DependsOn exists, and creates independent resources in parallel. A nested stack is created as one unit with its own steps inside. Deleting the stack runs the same steps in reverse.',
+  'github-actions':
+    'A run starts every job that needs nothing at once, each on its own runner; a job with needs: waits until those jobs have finished (a matrix job waits for all of its combinations). A job that calls a reusable workflow finishes when the jobs inside it have.',
   kubernetes: 'kubectl apply sends every object at once and the cluster reconciles them; the steps show a safe order: namespaces, then config, secrets and accounts, then workloads, then the Services, Ingresses and autoscalers that point at them.',
 }
 

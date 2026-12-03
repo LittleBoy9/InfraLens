@@ -2,7 +2,7 @@
  * Shared bits for the diagram-as-code exporters (Mermaid, draw.io): the text a node
  * shows, edge captions, stable ids and a parent-first walk of the container tree.
  */
-import type { InfraNode } from '../model/build'
+import { moduleWord, type InfraNode } from '../model/build'
 import type { ViewEdge, ViewGraph, ViewMode, ViewNode } from '../model/view'
 
 const SMALL_KINDS = new Set(['variable', 'local', 'output', 'provider'])
@@ -12,7 +12,8 @@ export const isSmall = (n: InfraNode) => SMALL_KINDS.has(n.kind)
 /** Same two lines a card shows on the canvas: the name, then the friendly type (Easy) or raw type (Detailed). */
 export function nodeCaption(n: InfraNode, mode: ViewMode): { title: string; subtitle: string } {
   if (isSmall(n)) return { title: n.name, subtitle: n.pillLabel ?? n.kind }
-  if (n.kind === 'module') return { title: n.name, subtitle: n.source ? `module · ${n.source}` : 'module' }
+  const word = moduleWord(n)
+  if (word) return { title: n.name, subtitle: n.source ? `${word} · ${n.source}` : word }
   return { title: n.name, subtitle: mode === 'easy' ? n.friendly : n.type }
 }
 

@@ -23,7 +23,7 @@ describe('diffProjects', () => {
   it('reports nothing for identical projects', () => {
     const d = diffProjects(buildProject(awsSample), buildProject(awsSample))
     expect(d.counts.added + d.counts.removed + d.counts.changed).toBe(0)
-    expect(d.counts.unchanged).toBe(45)
+    expect(d.counts.unchanged).toBe(49)
     expect(d.edges).toEqual({ added: [], removed: [] })
   })
 

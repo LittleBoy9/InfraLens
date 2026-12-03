@@ -29,7 +29,7 @@ export interface ViewGraph {
   hiddenCount: number
 }
 
-const isGlue = (n: InfraNode) => isTerraformFamily(n.format) && n.kind === 'resource' && GLUE_PATTERN.test(n.type)
+const isGlue = (n: InfraNode) => n.kind === 'resource' && (n.glue ?? (isTerraformFamily(n.format) && GLUE_PATTERN.test(n.type)))
 const rankOf = (n: InfraNode) => n.containerRank ?? (Object.hasOwn(CONTAINER_RANK, n.type) ? CONTAINER_RANK[n.type] : undefined)
 
 function sizeFor(n: InfraNode, mode: ViewMode) {

@@ -20,6 +20,14 @@ describe('upload reading', () => {
     expect(files.map((f) => f.path)).toEqual(['main.tf'])
   })
 
+  it('keeps a shared .github folder (GitHub Actions paths are repo-relative)', () => {
+    const files = normalize([
+      { path: 'repo/.github/workflows/ci.yml', content: 'x' },
+      { path: 'repo/.github/actions/setup/action.yml', content: 'y' },
+    ])
+    expect(files.map((f) => f.path)).toEqual(['.github/actions/setup/action.yml', '.github/workflows/ci.yml'])
+  })
+
   it('rejects oversized zip entries by their declared size', () => {
     expect(wantZipEntry('main.tf', 2_000_000)).toBe(false)
     expect(wantZipEntry('main.tf', 1000)).toBe(true)

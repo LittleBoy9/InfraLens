@@ -2,9 +2,10 @@ import { memo } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { Check, Loader2, X } from 'lucide-react'
 import { Icon } from '../../../components/Icon'
-import { isTerraformFamily, type InfraNode } from '../../../core/model/build'
+import { isTerraformFamily, moduleWord, type InfraNode } from '../../../core/model/build'
 import type { DiffStatus } from '../../../core/model/diff'
 import { isRemoval } from '../../../core/model/change'
+import { REMOTE_INCLUDE_TYPE } from '../../../core/adapters/composeRemote'
 import { ChangeBadge } from '../ChangeBadge'
 import { useDiagram, type SimStatus } from './context'
 import { kindColor } from './kindColor'
@@ -15,6 +16,8 @@ export type TfFlowNode = Node<TfNodeData, 'tf' | 'container'>
 
 
 function countBadge(n: InfraNode) {
+  // known number of copies of a block drawn once (too many to draw, or none)
+  if (n.instances !== undefined) return <span className="nbadge" title={n.count ? `count = ${n.count}` : `for_each = ${n.forEach}`}>×{n.instances}</span>
   if (n.count) {
     const lit = /^\d+$/.test(n.count.trim()) ? n.count.trim() : 'N'
     return <span className="nbadge" title={`count = ${n.count}`}>×{lit}</span>
@@ -106,7 +109,7 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
   }
 
   return (
-    <div className={`tnode kind-${n.kind} ${cls}${n.change ? ` chg-${n.change.action}` : ''}`} style={{ '--nc': color } as React.CSSProperties}>
+    <div className={`tnode kind-${n.kind} ${cls}${n.change ? ` chg-${n.change.action}` : ''}${n.type === REMOTE_INCLUDE_TYPE ? ' is-remote' : ''}`} style={{ '--nc': color } as React.CSSProperties}>
       <Handles />
       <div className="tnode-icon">
         <Icon name={n.icon} size={18} />
@@ -118,10 +121,15 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
           </span>
           {countBadge(n)}
           {changeBadge(n)}
+          {n.type === REMOTE_INCLUDE_TYPE ? (
+            <span className="nbadge data" title="Not downloaded: add the file to use it">
+              remote
+            </span>
+          ) : null}
           {n.kind === 'data' ? <span className="nbadge data">{isTerraformFamily(n.format) ? 'read' : 'pull'}</span> : null}
         </div>
         <div className="tnode-type" title={n.type}>
-          {mode === 'easy' ? (n.kind === 'module' ? `module · ${shortSrc(n.source)}` : n.friendly) : n.kind === 'module' ? shortSrc(n.source) : n.type}
+          {mode === 'easy' ? (moduleWord(n) ? `${moduleWord(n)} · ${shortSrc(n.source)}` : n.friendly) : moduleWord(n) ? shortSrc(n.source) : n.type}
         </div>
       </div>
       {issues ? <IssueBadge issues={issues} /> : null}
@@ -149,7 +157,7 @@ export const ContainerNode = memo(function ContainerNode({ id, data }: NodeProps
           <Icon name={n.icon} size={14} />
         </span>
         <span className="tcontainer-name">{n.name}</span>
-        <span className="tcontainer-type">{isModule ? `module · ${shortSrc(n.source)}` : n.friendly}</span>
+        <span className="tcontainer-type">{moduleWord(n) ? `${moduleWord(n)} · ${shortSrc(n.source)}` : n.friendly}</span>
         {countBadge(n)}
         {issues ? <IssueBadge issues={issues} /> : null}
         <StatusMark s={status} kind={simKind} />

@@ -1,9 +1,13 @@
 /**
  * Terraform / OpenTofu checks (AWS, Azure, GCP common cases).
  *
- * Expressions are never evaluated: a rule only fires on literal values written
- * in the code. `cidr_blocks = var.allowed` or `storage_encrypted = var.enc`
- * are references and are never flagged.
+ * A rule only fires on values the code itself fixes: literals, plus expressions the
+ * adapter could fold to a constant (`HclAttribute.constValue`: locals, functions of
+ * literals, a child module's argument). Root variables are never folded — a default or
+ * .tfvars value can be overridden with -var / TF_VAR_ at apply time — so
+ * `cidr_blocks = var.allowed` or `storage_encrypted = var.enc` are never flagged, and
+ * neither is anything depending on count.index / each, resources or data sources.
+ * Hard-coded secret rules stay literal-only (the secret must be written on that line).
  */
 import { literalValue, type HclAttribute, type HclBlock } from '../parser/hcl'
 import type { InfraNode, Project } from '../model/build'
@@ -16,9 +20,11 @@ interface Body {
 }
 
 const attr = (b: Body, name: string) => b.attributes.find((a) => a.name === name)
+/** the expression, or its folded constant when the adapter found one */
+const val = (a: HclAttribute | undefined) => a && (a.constValue ?? a.expr)
 const lit = (b: Body, name: string) => {
   const a = attr(b, name)
-  return a ? literalValue(a.expr) : undefined
+  return a ? literalValue(val(a)!) : undefined
 }
 const kids = (b: Body, type: string) => b.blocks.filter((x) => x.type === type)
 const lineOf = (b: Body & { line?: number }, name: string) => attr(b, name)?.line ?? b.line
@@ -120,12 +126,12 @@ function openIngress(p: Project): Hit[] {
   // AWS
   for (const n of resources(p, 'aws_security_group'))
     for (const b of kids(n, 'ingress')) {
-      const cidrs = [...strings(attr(b, 'cidr_blocks')?.expr), ...strings(attr(b, 'ipv6_cidr_blocks')?.expr)]
+      const cidrs = [...strings(val(attr(b, 'cidr_blocks'))), ...strings(val(attr(b, 'ipv6_cidr_blocks')))]
       if (cidrs.some(isWorld)) add(n, b.line, awsRisk(lit(b, 'protocol'), lit(b, 'from_port'), lit(b, 'to_port')), 'aws')
     }
   for (const n of resources(p, 'aws_security_group_rule')) {
     if (lit(n, 'type') !== 'ingress') continue
-    const cidrs = [...strings(attr(n, 'cidr_blocks')?.expr), ...strings(attr(n, 'ipv6_cidr_blocks')?.expr)]
+    const cidrs = [...strings(val(attr(n, 'cidr_blocks'))), ...strings(val(attr(n, 'ipv6_cidr_blocks')))]
     if (cidrs.some(isWorld)) add(n, n.line, awsRisk(lit(n, 'protocol'), lit(n, 'from_port'), lit(n, 'to_port')), 'aws')
   }
   for (const n of resources(p, 'aws_vpc_security_group_ingress_rule')) {
@@ -137,9 +143,9 @@ function openIngress(p: Project): Hit[] {
     if (lit(r, 'direction')?.toLowerCase() !== 'inbound' || lit(r, 'access')?.toLowerCase() !== 'allow') return
     const proto = lit(r, 'protocol')
     if (proto && NO_PORTS.test(proto)) return
-    const src = [lit(r, 'source_address_prefix'), ...strings(attr(r, 'source_address_prefixes')?.expr)].filter((x): x is string => !!x)
+    const src = [lit(r, 'source_address_prefix'), ...strings(val(attr(r, 'source_address_prefixes')))].filter((x): x is string => !!x)
     if (!src.some(isWorld)) return
-    const ranges = [lit(r, 'destination_port_range'), ...strings(attr(r, 'destination_port_ranges')?.expr)].filter((x): x is string => !!x).map(parseRange)
+    const ranges = [lit(r, 'destination_port_range'), ...strings(val(attr(r, 'destination_port_ranges')))].filter((x): x is string => !!x).map(parseRange)
     add(n, r.line, worst(ranges.map((x) => (x ? portRisk(x[0], x[1]) : null))), 'azurerm')
   }
   for (const n of resources(p, 'azurerm_network_security_group')) for (const b of kids(n, 'security_rule')) azureRule(n, b)
@@ -147,11 +153,11 @@ function openIngress(p: Project): Hit[] {
   // GCP
   for (const n of resources(p, 'google_compute_firewall')) {
     if ((lit(n, 'direction') ?? 'INGRESS').toUpperCase() !== 'INGRESS' || lit(n, 'disabled') === 'true') continue
-    if (!strings(attr(n, 'source_ranges')?.expr).some(isWorld)) continue
+    if (!strings(val(attr(n, 'source_ranges'))).some(isWorld)) continue
     const risks = kids(n, 'allow').map((a) => {
       const proto = lit(a, 'protocol') ?? ''
       if (NO_PORTS.test(proto)) return null
-      const ports = strings(attr(a, 'ports')?.expr)
+      const ports = strings(val(attr(a, 'ports')))
       if (!attr(a, 'ports')) return portRisk(0, 65535) // no ports = every port of that protocol
       return worst(ports.map(parseRange).map((x) => (x ? portRisk(x[0], x[1]) : null)))
     })
@@ -194,7 +200,7 @@ function publicStorage(p: Project): Hit[] {
       if (lit(n, k) === 'true')
         hits.push({ nodeId: n.id, line: lineOf(n, k), severity: 'medium', title: 'Storage account allows public containers', why: `${k} = true means any container in this account can be switched to public access, exposing its blobs without credentials.`, fix: `${k} = false` })
   for (const n of resources(p, 'google_storage_bucket_iam_member', 'google_storage_bucket_iam_binding')) {
-    const members = [lit(n, 'member'), ...strings(attr(n, 'members')?.expr)]
+    const members = [lit(n, 'member'), ...strings(val(attr(n, 'members')))]
     const pub = members.find((m) => m === 'allUsers' || m === 'allAuthenticatedUsers')
     if (pub)
       hits.push({ nodeId: owner(p, n, /^google_storage_bucket$/), file: n.file, line: lineOf(n, attr(n, 'member') ? 'member' : 'members'), title: `Bucket granted to ${pub}`, why: `${pub} means ${pub === 'allUsers' ? 'anyone on the internet' : 'anyone with any Google account'}: they get ${lit(n, 'role') ?? 'this role'} on every object in the bucket.`, fix: 'Grant the role to specific service accounts or groups; serve public files through Cloud CDN / a load balancer if they must be public.' })
@@ -230,7 +236,7 @@ function unencrypted(p: Project): Hit[] {
   for (const row of ENCRYPTION)
     for (const n of resources(p, row.type)) {
       const a = attr(n, row.attr)
-      const v = a ? literalValue(a.expr) : undefined
+      const v = a ? literalValue(val(a)!) : undefined
       if (a ? v !== 'false' : row.skip?.(n, p)) continue // reference or true: fine
       hits.push({ nodeId: n.id, line: a?.line ?? n.line, fix: `${row.attr} = true  # optionally kms_key_id = aws_kms_key.x.arn`, why: `${a ? `${row.attr} is false` : `${row.attr} is not set and defaults to false`}, so the data on disk, its backups and snapshots are stored unencrypted. Encryption cannot be switched on later without recreating it.` })
     }
@@ -285,7 +291,7 @@ function noDeletionProtection(p: Project): Hit[] {
   const hits: Hit[] = []
   for (const n of resources(p, 'aws_db_instance', 'aws_rds_cluster')) {
     const a = attr(n, 'deletion_protection')
-    if (a && literalValue(a.expr) !== 'false') continue
+    if (a && literalValue(val(a)!) !== 'false') continue
     if (prodLooking(n)) hits.push({ nodeId: n.id, line: a?.line ?? n.line })
   }
   // Cloud SQL protects by default: only an explicit false counts
@@ -342,7 +348,7 @@ function iamWildcard(p: Project): Hit[] {
     if (n.kind === 'data' && n.type === 'aws_iam_policy_document')
       for (const s of kids(n, 'statement')) {
         if ((lit(s, 'effect') ?? 'Allow') === 'Deny') continue
-        if (strings(attr(s, 'actions')?.expr).includes('*') && strings(attr(s, 'resources')?.expr).includes('*')) hits.push({ nodeId: n.id, line: s.line })
+        if (strings(val(attr(s, 'actions'))).includes('*') && strings(val(attr(s, 'resources'))).includes('*')) hits.push({ nodeId: n.id, line: s.line })
       }
     if (n.kind === 'resource' && /^google_project_iam_(member|binding)$/.test(n.type)) {
       const role = lit(n, 'role')
@@ -392,7 +398,8 @@ function imageLatest(p: Project): Hit[] {
   const hits: Hit[] = []
   const walk = (n: InfraNode, b: Body) => {
     const a = attr(b, 'image')
-    const v = a && /^\s*"[^"]*"\s*$/.test(a.expr) ? a.expr.trim().slice(1, -1) : undefined
+    const e = val(a)
+    const v = a && e && /^\s*"[^"]*"\s*$/.test(e) ? e.trim().slice(1, -1) : undefined
     if (v && !v.includes('@')) {
       const last = v.split('/').pop() ?? ''
       const tag = last.includes(':') ? last.slice(last.lastIndexOf(':') + 1) : undefined
@@ -408,7 +415,7 @@ const keyVaultPurge = (p: Project): Hit[] =>
   resources(p, 'azurerm_key_vault')
     .filter((n) => {
       const a = attr(n, 'purge_protection_enabled')
-      return !a || literalValue(a.expr) === 'false' // missing = provider default (off); references are not flagged
+      return !a || literalValue(val(a)!) === 'false' // missing = provider default (off); references are not flagged
     })
     .map((n) => ({ nodeId: n.id, line: lineOf(n, 'purge_protection_enabled') }))
 
