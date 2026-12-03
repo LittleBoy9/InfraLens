@@ -19,9 +19,11 @@ export interface DiagramHandle {
   fit: () => void
   /**
    * Render the whole diagram (not just the visible part) with `render` — e.g. html-to-image's
-   * toPng/toSvg/toBlob — after preparing the DOM so edges and arrowheads survive the clone.
+   * toPng/toBlob — after preparing the DOM so edges and arrowheads survive the clone.
    */
   capture: <T>(render: (el: HTMLElement, options: CaptureOptions) => Promise<T>) => Promise<T>
+  /** `read` applied to one rendered icon <svg> per icon name on the canvas (off-screen nodes are rendered first) */
+  icons: <T>(read: (svg: SVGSVGElement) => T) => Promise<Map<string, T>>
   /** current node boxes (relative to their container) and the layout direction in use */
   layout: () => { direction: Direction; positions: Map<string, Positioned> }
 }
@@ -191,6 +193,24 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
         } finally {
           restore()
           markers?.remove()
+          setExporting(false)
+        }
+      },
+      icons: async (read) => {
+        const root = rootRef.current
+        if (!root) throw new Error('Diagram is not ready')
+        setExporting(true)
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        try {
+          const out = new Map<string, ReturnType<typeof read>>()
+          for (const n of rf.getNodes()) {
+            const name = n.data.tf.icon
+            if (out.has(name)) continue
+            const svg = root.querySelector(`.react-flow__node[data-id="${CSS.escape(n.id)}"] :is(.tnode-icon, .small-icon, .tcontainer-icon) svg`)
+            if (svg instanceof SVGSVGElement) out.set(name, read(svg))
+          }
+          return out
+        } finally {
           setExporting(false)
         }
       },
