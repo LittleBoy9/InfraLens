@@ -94,7 +94,7 @@ export function IssuesOverview({ project, findings, hideLow, onToggleLow, onPick
           </div>
         </>
       )}
-      <p className="muted issues-note">Offline best-practice checks. Only literal values are checked: expressions and variable references are not evaluated, so they are never flagged.</p>
+      <p className="muted issues-note">Offline best-practice checks. Only values fixed in the code are checked (literals, and locals or module arguments built from them); inputs that can change at deploy time, such as variables, are never flagged.</p>
     </section>
   )
 }

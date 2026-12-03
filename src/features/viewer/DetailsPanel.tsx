@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Eye, FileCode, FileDiff, Footprints, Info, Layers, Radar, X } from 'lucide-react'
-import { FORMAT_LABEL, nodeLabel, isCreatable, isTerraformFamily, type Project, type InfraNode } from '../../core/model/build'
+import { FORMAT_LABEL, displayAddr, nodeLabel, isCreatable, isTerraformFamily, type Project, type InfraNode } from '../../core/model/build'
 import { ACTION_LABEL, planSummary, planSummaryText, type PlannedChange } from '../../core/model/change'
 import { ChangeBadge } from './ChangeBadge'
 import { literalValue } from '../../core/parser/hcl'
@@ -131,7 +131,7 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
         {node.kind === 'data' && isTerraformFamily(node.format) ? <p className="muted">Data sources are read during planning. They never create, change or delete anything.</p> : null}
         {node.count && node.format === 'terraform' ? (
           <p className="muted">
-            <Layers size={12} /> Created <b>{/^\d+$/.test(node.count.trim()) ? `${node.count.trim()} times` : 'multiple times'}</b> because of <code>count = {node.count}</code>.
+            <Layers size={12} /> Created <b>{node.instances !== undefined ? timesText(node.instances) : /^\d+$/.test(node.count.trim()) ? `${node.count.trim()} times` : 'multiple times'}</b> because of <code>count = {node.count}</code>.
           </p>
         ) : node.count ? (
           <p className="muted">
@@ -147,7 +147,13 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
         ) : null}
         {node.forEach ? (
           <p className="muted">
-            <Layers size={12} /> One copy per item in <code>for_each = {node.forEach.length > 60 ? node.forEach.slice(0, 60) + '…' : node.forEach}</code>.
+            <Layers size={12} /> One copy per item in <code>for_each = {node.forEach.length > 60 ? node.forEach.slice(0, 60) + '…' : node.forEach}</code>
+            {node.instances !== undefined ? <> ({timesText(node.instances)})</> : null}.
+          </p>
+        ) : null}
+        {node.instanceOf ? (
+          <p className="muted">
+            <Layers size={12} /> Instance <code>{node.instanceKey}</code> of <code>{displayAddr(node.instanceOf)}</code>, one block in the code.
           </p>
         ) : null}
       </section>
@@ -201,6 +207,7 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
           <div>
             <span>Value</span>
             <b className="mono">{node.value === undefined ? 'not set' : node.secret ? '•••••••• (hidden)' : trim(node.value, 60)}</b>
+            {node.resolved && !node.secret ? <em className="mono">→ {trim(node.resolved, 80)}</em> : null}
             {node.valueFrom ? <em>from {node.valueFrom}</em> : null}
           </div>
         ) : null}
@@ -261,11 +268,19 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
           <div className="attr-table">
             {attrs.map((a) => {
               const lit = literalValue(a.expr)
+              // what the expression evaluates to (defaults / .tfvars / count.index …), next to it
+              const value = lit === undefined ? node.evaluated?.[a.name] : undefined
               return (
                 <div key={a.name + a.line} className="attr-row">
                   <span className="attr-k mono">{a.name}</span>
                   <span className={`attr-v mono ${lit === undefined ? 'expr' : ''}`} title={a.expr}>
                     {lit ?? trim(a.expr.replace(/\s+/g, ' '), 120)}
+                    {value !== undefined ? (
+                      <span className={`attr-eval ${value.startsWith('(') ? 'unknown' : ''}`} title={value}>
+                        <span aria-hidden="true">→ </span>
+                        {trim(value, 160)}
+                      </span>
+                    ) : null}
                   </span>
                 </div>
               )
@@ -357,6 +372,8 @@ function ChangeSection({ change }: { change: PlannedChange }) {
     </section>
   )
 }
+
+const timesText = (n: number) => (n === 0 ? 'no copies' : n === 1 ? 'once' : `${n} times`)
 
 function trim(s: string, n: number) {
   return s.length > n ? s.slice(0, n) + '…' : s

@@ -15,6 +15,8 @@ export type TfFlowNode = Node<TfNodeData, 'tf' | 'container'>
 
 
 function countBadge(n: InfraNode) {
+  // known number of copies of a block drawn once (too many to draw, or none)
+  if (n.instances !== undefined) return <span className="nbadge" title={n.count ? `count = ${n.count}` : `for_each = ${n.forEach}`}>×{n.instances}</span>
   if (n.count) {
     const lit = /^\d+$/.test(n.count.trim()) ? n.count.trim() : 'N'
     return <span className="nbadge" title={`count = ${n.count}`}>×{lit}</span>

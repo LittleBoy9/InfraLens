@@ -166,7 +166,8 @@ function pillLabel(n: InfraNode) {
 
 function badges(n: InfraNode): string[] {
   const out: string[] = []
-  if (n.count) out.push(`×${/^\d+$/.test(n.count.trim()) ? n.count.trim() : 'N'}`)
+  if (n.instances !== undefined) out.push(`×${n.instances}`)
+  else if (n.count) out.push(`×${/^\d+$/.test(n.count.trim()) ? n.count.trim() : 'N'}`)
   else if (n.forEach) out.push('for_each')
   if (n.kind === 'data') out.push(isTerraformFamily(n.format) ? 'read' : 'pull')
   return out
