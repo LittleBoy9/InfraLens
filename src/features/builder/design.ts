@@ -11,6 +11,12 @@ export interface EnvVar {
   value: string
 }
 
+/** what the builder generates: Docker Compose (default, and every design saved before targets existed) or Terraform for AWS */
+export type TargetId = 'compose' | 'aws'
+
+/** a component setting of the Terraform target (CIDR, instance type, …) */
+export type PropValue = string | number | boolean
+
 export interface Service {
   id: string
   name: string
@@ -31,6 +37,8 @@ export interface Service {
   /** load model: requests/second one replica handles, and its own latency */
   capacity: number
   latencyMs: number
+  /** Terraform target only: the component's settings (keys come from its AWS template) */
+  props?: Record<string, PropValue>
   x: number
   y: number
 }
@@ -48,6 +56,8 @@ export interface Link {
 }
 
 export interface Design {
+  /** missing = 'compose' (old saved designs and share links have no target) */
+  target?: TargetId
   name: string
   services: Service[]
   links: Link[]
@@ -209,6 +219,8 @@ export interface Generated {
   files: SourceFile[]
   /** service id → [first line, last line] in compose.yaml */
   lines: Map<string, [number, number]>
+  /** Terraform target: resource address (`aws_vpc.main`) → the component it came from */
+  owners?: Map<string, string>
 }
 
 export function generate(design: Design): Generated {
