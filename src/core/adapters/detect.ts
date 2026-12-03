@@ -1,6 +1,5 @@
 import type { Format, SourceFile } from '../model/build'
 import { looksLikePlanJson } from './tfplan'
-import { looksLikeCloudFormation } from './cloudformation'
 
 // accept Windows separators too (zips made on Windows can contain `a\\b`)
 const base = (p: string) => p.split(/[\\/]/).pop() ?? p
@@ -17,6 +16,21 @@ const isChartTemplate = (f: SourceFile) =>
   (/\.tpl$/i.test(f.path) || (isYamlName(f.path) && /\{\{[\s\S]*?\}\}/.test(f.content) && !looksLikeCloudFormation(f.content))) // CloudFormation has {{resolve:…}}
 /** chart values (`values.yaml`, `values-prod.yaml` …): read by the Helm renderer, never a manifest or a Compose file */
 const isValuesFile = (p: string) => /^values([.-][\w.-]+)?\.ya?ml$/i.test(base(p))
+
+/**
+ * A CloudFormation / SAM template: `AWSTemplateFormatVersion`, a SAM `Transform`, or a
+ * top-level `Resources` map with `Type: AWS::… | Alexa::… | Custom::…` entries. YAML keys
+ * must be at column 0 (Serverless Framework's nested `resources: Resources:` is not a template).
+ */
+export function looksLikeCloudFormation(content: string): boolean {
+  if (/^\s*[{[]/.test(content)) {
+    if (/"AWSTemplateFormatVersion"\s*:/.test(content)) return true
+    return /"Resources"\s*:\s*\{/.test(content) && /"Type"\s*:\s*"(AWS|Alexa|Custom)::[\w:]+"/.test(content)
+  }
+  if (/^AWSTemplateFormatVersion\s*:/m.test(content)) return true
+  if (/^Transform\s*:[^\n]*AWS::Serverless-/m.test(content) || /^Transform\s*:\s*\r?\n\s+-\s*['"]?AWS::Serverless-/m.test(content)) return true
+  return /^Resources\s*:/m.test(content) && /^[ \t]+Type\s*:\s*['"]?(AWS|Alexa|Custom)::\w/m.test(content)
+}
 
 /** Which adapter understands this file (undefined = helper file or unsupported) */
 export function detectFormat(f: SourceFile): Format | undefined {

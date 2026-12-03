@@ -34,23 +34,6 @@ const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.i
 const MASK = '••••'
 const SAM_TRANSFORM = 'AWS::Serverless-2016-10-31'
 
-// ---------------------------------------------------------------- detection
-
-/**
- * A CloudFormation / SAM template: `AWSTemplateFormatVersion`, a SAM `Transform`, or a
- * top-level `Resources` map with `Type: AWS::… | Alexa::… | Custom::…` entries. YAML keys
- * must be at column 0 (Serverless Framework's nested `resources: Resources:` is not a template).
- */
-export function looksLikeCloudFormation(content: string): boolean {
-  if (/^\s*[{[]/.test(content)) {
-    if (/"AWSTemplateFormatVersion"\s*:/.test(content)) return true
-    return /"Resources"\s*:\s*\{/.test(content) && /"Type"\s*:\s*"(AWS|Alexa|Custom)::[\w:]+"/.test(content)
-  }
-  if (/^AWSTemplateFormatVersion\s*:/m.test(content)) return true
-  if (/^Transform\s*:[^\n]*AWS::Serverless-/m.test(content) || /^Transform\s*:\s*\r?\n\s+-\s*['"]?AWS::Serverless-/m.test(content)) return true
-  return /^Resources\s*:/m.test(content) && /^[ \t]+Type\s*:\s*['"]?(AWS|Alexa|Custom)::\w/m.test(content)
-}
-
 // ---------------------------------------------------------------- parsing (short-form tags)
 
 /** short form tag name → long form key */

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { buildProject, nodeLabel, type SourceFile } from '../model/build'
 import { computeView } from '../model/view'
-import { detectFormat, WANTED_FILE } from './detect'
-import { CFN_FUNCTIONS, cloudformationAdapter, looksLikeCloudFormation, parseTemplate, showValue } from './cloudformation'
+import { detectFormat, looksLikeCloudFormation, WANTED_FILE } from './detect'
+import { CFN_FUNCTIONS, cloudformationAdapter, parseTemplate, showValue } from './cloudformation'
 
 const tpl = (resources: string, extra = '') => `AWSTemplateFormatVersion: "2010-09-09"
 ${extra}
