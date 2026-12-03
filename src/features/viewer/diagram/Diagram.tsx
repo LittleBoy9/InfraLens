@@ -5,7 +5,8 @@ import {
 import type { toPng } from 'html-to-image'
 import '@xyflow/react/style.css'
 import type { ViewGraph } from '../../../core/model/view'
-import { layoutBest, type Direction, type DirectionChoice, type Positioned } from '../../../core/model/layout'
+import type { Direction, DirectionChoice, Positioned } from '../../../core/model/layout'
+import { createLayoutRunner, type LayoutRunner } from './layoutWorker'
 import { DiagramContext, type DiagramCtx } from './context'
 import type { TfFlowNode } from './nodes'
 import type { FlowEdgeT } from './edges'
@@ -19,9 +20,11 @@ export interface DiagramHandle {
   fit: () => void
   /**
    * Render the whole diagram (not just the visible part) with `render` — e.g. html-to-image's
-   * toPng/toSvg/toBlob — after preparing the DOM so edges and arrowheads survive the clone.
+   * toPng/toBlob — after preparing the DOM so edges and arrowheads survive the clone.
    */
   capture: <T>(render: (el: HTMLElement, options: CaptureOptions) => Promise<T>) => Promise<T>
+  /** `read` applied to one rendered icon <svg> per icon name on the canvas (off-screen nodes are rendered first) */
+  icons: <T>(read: (svg: SVGSVGElement) => T) => Promise<Map<string, T>>
   /** current node boxes (relative to their container) and the layout direction in use */
   layout: () => { direction: Direction; positions: Map<string, Positioned> }
 }
@@ -46,6 +49,9 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
   const [usedDir, setUsedDir] = useState<Direction>('RIGHT')
   const usedDirRef = useRef<Direction>('RIGHT')
   const layoutToken = useRef(0)
+  // ELK runs in Web Workers (main-thread fallback); a new run supersedes the previous one
+  const runnerRef = useRef<LayoutRunner | null>(null)
+  useEffect(() => () => runnerRef.current?.dispose(), [])
   const reducedMotion = useReducedMotion()
   // read inside async callbacks / imperative handlers without re-running layout
   const reducedRef = useRef(reducedMotion)
@@ -60,8 +66,9 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
     const token = ++layoutToken.current
     setLaidOut(false)
     const box = document.querySelector('.canvas')?.getBoundingClientRect()
-    layoutBest(view, direction, box?.width || 1200, box?.height || 800).then((res) => {
-      if (token !== layoutToken.current) return
+    runnerRef.current ??= createLayoutRunner()
+    runnerRef.current.run(view, direction, box?.width || 1200, box?.height || 800).then((res) => {
+      if (!res || token !== layoutToken.current) return
       const pos = res.positions
       setUsedDir(res.direction)
       usedDirRef.current = res.direction
@@ -191,6 +198,24 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
         } finally {
           restore()
           markers?.remove()
+          setExporting(false)
+        }
+      },
+      icons: async (read) => {
+        const root = rootRef.current
+        if (!root) throw new Error('Diagram is not ready')
+        setExporting(true)
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        try {
+          const out = new Map<string, ReturnType<typeof read>>()
+          for (const n of rf.getNodes()) {
+            const name = n.data.tf.icon
+            if (out.has(name)) continue
+            const svg = root.querySelector(`.react-flow__node[data-id="${CSS.escape(n.id)}"] :is(.tnode-icon, .small-icon, .tcontainer-icon) svg`)
+            if (svg instanceof SVGSVGElement) out.set(name, read(svg))
+          }
+          return out
+        } finally {
           setExporting(false)
         }
       },

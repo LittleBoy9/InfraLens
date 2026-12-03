@@ -1,8 +1,30 @@
-import ELK from 'elkjs/lib/elk.bundled.js'
 import type { ElkNode, ElkExtendedEdge } from 'elkjs/lib/elk-api'
 import type { ViewGraph } from './view'
 
-const elk = new ELK()
+/**
+ * Something that runs an ELK layout. The default is elkjs's bundled build on the calling
+ * thread (Node, tests, fallback); the viewer passes Web Worker-backed engines instead
+ * (features/viewer/diagram/layoutWorker.ts) so big graphs don't freeze the page.
+ */
+export interface ElkEngine {
+  layout(graph: ElkNode): Promise<ElkNode>
+}
+
+let bundled: Promise<ElkEngine> | undefined
+/** elkjs on the current thread, imported on first use (the viewer only needs it as a fallback) */
+export const inThreadElk: ElkEngine = {
+  async layout(graph) {
+    bundled ??= import('elkjs/lib/elk.bundled.js').then((m) => new m.default())
+    return (await bundled).layout(graph)
+  },
+}
+
+export interface LayoutOptions {
+  /** engine per direction (AUTO runs both at once, so separate workers run them in parallel) */
+  elkFor?: (direction: Direction) => ElkEngine
+  /** once aborted, a failed layout rejects with the abort reason instead of retrying */
+  signal?: AbortSignal
+}
 
 export type Direction = 'RIGHT' | 'DOWN'
 export type DirectionChoice = Direction | 'AUTO'
@@ -22,15 +44,16 @@ export interface LayoutResult {
 }
 
 /** Lay out in the requested direction, or try both and keep the one that fits the screen best */
-export async function layoutBest(view: ViewGraph, choice: DirectionChoice, screenW: number, screenH: number): Promise<LayoutResult> {
-  if (choice !== 'AUTO') return layoutView(view, choice)
-  const [a, b] = await Promise.all([layoutView(view, 'RIGHT'), layoutView(view, 'DOWN')])
+export async function layoutBest(view: ViewGraph, choice: DirectionChoice, screenW: number, screenH: number, opts: LayoutOptions = {}): Promise<LayoutResult> {
+  const run = (d: Direction) => layoutView(view, d, opts.elkFor?.(d), opts.signal)
+  if (choice !== 'AUTO') return run(choice)
+  const [a, b] = await Promise.all([run('RIGHT'), run('DOWN')])
   const fit = (r: LayoutResult) => Math.min(screenW / Math.max(1, r.width), screenH / Math.max(1, r.height))
   // prefer left-to-right unless top-down is clearly more readable
   return fit(b) > fit(a) * 1.1 ? b : a
 }
 
-export async function layoutView(view: ViewGraph, direction: Direction): Promise<LayoutResult> {
+export async function layoutView(view: ViewGraph, direction: Direction, elk: ElkEngine = inThreadElk, signal?: AbortSignal): Promise<LayoutResult> {
   const parentOf = new Map(view.nodes.map((n) => [n.id, n.parent]))
   const elkNodes = new Map<string, ElkNode>()
   for (const n of view.nodes) {
@@ -98,6 +121,7 @@ export async function layoutView(view: ViewGraph, direction: Direction): Promise
   try {
     res = await elk.layout(root)
   } catch (err) {
+    signal?.throwIfAborted()
     console.warn('ELK hierarchical layout failed, retrying flat', err)
     // fallback: drop cross-hierarchy edges
     const strip = (n: ElkNode) => {
