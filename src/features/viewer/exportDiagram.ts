@@ -1,12 +1,14 @@
 /**
  * Export actions for the viewer's Export menu. Everything happens in the page:
- * images are rendered from the canvas DOM, Mermaid / draw.io are generated from
- * the view graph, and the result is downloaded or put on the clipboard.
+ * PNG is rendered from the canvas DOM; SVG (vector), Mermaid and draw.io are
+ * generated from the view graph and the laid-out positions, and the result is
+ * downloaded or put on the clipboard.
  */
-import { getFontEmbedCSS, toBlob, toPng, toSvg } from 'html-to-image'
+import { toBlob, toPng } from 'html-to-image'
 import type { ViewGraph, ViewMode } from '../../core/model/view'
 import { toMermaid } from '../../core/export/mermaid'
 import { toDrawio } from '../../core/export/drawio'
+import { LIGHT_PALETTE, MONO, SANS, toVectorSvg, type IconShape, type MeasureText, type SvgPalette } from '../../core/export/svg'
 import type { DiagramHandle } from './diagram/Diagram'
 
 export type ExportAction = 'png' | 'svg' | 'copy-png' | 'mermaid' | 'copy-mermaid' | 'drawio'
@@ -38,47 +40,97 @@ function downloadText(text: string, fileName: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
 
-/**
- * Keep only the @font-face rules whose `unicode-range` covers a character in `text`
- * (rules without a range are kept). Google Fonts ships every weight × script subset,
- * and embedding all of them made SVG exports megabytes larger for no visible change.
- */
-export function pruneFontFaces(css: string, text: string): string {
-  const cps = new Set<number>()
-  for (const ch of text) cps.add(ch.codePointAt(0)!)
-  const covered = (range: string) =>
-    range.split(',').some((part) => {
-      const m = part.trim().match(/^U\+([0-9A-F?]+)(?:-([0-9A-F]+))?$/i)
-      if (!m) return true // unknown syntax: keep the face
-      const lo = parseInt(m[1].replace(/\?/g, '0'), 16)
-      const hi = m[2] ? parseInt(m[2], 16) : parseInt(m[1].replace(/\?/g, 'F'), 16)
-      for (const cp of cps) if (cp >= lo && cp <= hi) return true
-      return false
-    })
-  return css.replace(/@font-face\s*\{[^}]*\}/g, (rule) => {
-    const range = rule.match(/unicode-range:\s*([^;}]+)/i)
-    return !range || covered(range[1]) ? rule : ''
-  })
+const PALETTE_TOKENS: Record<keyof SvgPalette, string> = {
+  bg: '--bg',
+  card: '--card',
+  containerBg: '--container-bg',
+  border: '--border',
+  borderStrong: '--border-strong',
+  text: '--text',
+  text2: '--text-2',
+  text3: '--text-3',
+  panel: '--panel',
+  panel2: '--panel-2',
+  panel3: '--panel-3',
+  edge: '--edge',
 }
 
-const svgWithUsedFonts: typeof toSvg = async (el, options) =>
-  toSvg(el, { ...options, fontEmbedCSS: pruneFontFaces(await getFontEmbedCSS(el, options), el.textContent ?? '') })
+const hex = (n: number) => n.toString(16).padStart(2, '0')
+
+/**
+ * The current theme's tokens as plain `#rrggbb` (translucent ones composited over `--bg`),
+ * so the SVG matches the screen and still opens in editors without CSS colour support.
+ */
+export function themePalette(): SvgPalette {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return LIGHT_PALETTE
+  // a probe element resolves var() / color-mix() into a computed colour the canvas understands
+  const probe = document.createElement('span')
+  probe.style.display = 'none'
+  document.body.append(probe)
+  const root = getComputedStyle(document.documentElement)
+  const resolve = (token: string, under: string) => {
+    probe.style.color = ''
+    probe.style.color = root.getPropertyValue(token).trim()
+    ctx.clearRect(0, 0, 1, 1)
+    ctx.fillStyle = under
+    ctx.fillRect(0, 0, 1, 1)
+    ctx.fillStyle = getComputedStyle(probe).color
+    ctx.fillRect(0, 0, 1, 1)
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+    return `#${hex(r)}${hex(g)}${hex(b)}`
+  }
+  try {
+    const bg = resolve('--bg', '#ffffff')
+    return Object.fromEntries(Object.entries(PALETTE_TOKENS).map(([k, token]) => [k, resolve(token, bg)])) as unknown as SvgPalette
+  } finally {
+    probe.remove()
+  }
+}
+
+/** Text widths from the page's own fonts (Geist), so labels are cut like the cards on screen. */
+function canvasMeasure(): MeasureText | undefined {
+  const ctx = document.createElement('canvas').getContext('2d')
+  if (!ctx) return undefined
+  return (text, { size, weight, mono }) => {
+    ctx.font = `${weight} ${size}px ${mono ? MONO : SANS}`
+    return ctx.measureText(text).width
+  }
+}
+
+/** A rendered lucide icon <svg> → its shapes (`[tag, attributes]`), for the vector SVG writer. */
+export const readIconShapes = (svg: SVGSVGElement): IconShape[] =>
+  Array.from(svg.children, (c) => [c.tagName.toLowerCase(), Object.fromEntries(Array.from(c.attributes, (a) => [a.name, a.value]))])
 
 /** Run one export; resolves to a short confirmation for the UI, rejects with a user-facing message. */
 export async function runExport(action: ExportAction, { diagram, view, mode, name }: ExportContext): Promise<string> {
   const file = (ext: string) => exportFileName(name, mode, ext)
   switch (action) {
-    case 'png':
-    case 'svg': {
+    case 'png': {
       let url: string
       try {
-        url = await diagram.capture(action === 'png' ? toPng : svgWithUsedFonts)
+        url = await diagram.capture(toPng)
       } catch (err) {
-        console.error(`${action.toUpperCase()} export failed`, err)
-        throw new Error(`Sorry, the ${action.toUpperCase()} export failed. Try a smaller view (Easy mode) or another browser.`)
+        console.error('PNG export failed', err)
+        throw new Error('Sorry, the PNG export failed. Try a smaller view (Easy mode) or another browser.')
       }
-      download(url, file(action))
-      return `Saved ${file(action)}`
+      download(url, file('png'))
+      return `Saved ${file('png')}`
+    }
+    case 'svg': {
+      let svg: string
+      try {
+        const { direction, positions } = diagram.layout()
+        const icons = await diagram.icons(readIconShapes)
+        svg = toVectorSvg(view, { mode, direction, name, positions, icons, palette: themePalette(), measure: canvasMeasure() })
+      } catch (err) {
+        console.error('SVG export failed', err)
+        throw new Error('Sorry, the SVG export failed. Try another browser or the draw.io export.')
+      }
+      downloadText(svg, file('svg'), 'image/svg+xml')
+      return `Saved ${file('svg')}`
     }
     case 'copy-png': {
       // hand ClipboardItem a promise so the write starts inside the click (Safari needs that)
