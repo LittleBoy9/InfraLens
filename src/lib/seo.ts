@@ -16,10 +16,10 @@ export const SITE = {
   title: 'InfraLens · Infrastructure-as-code to architecture diagram, in your browser',
   /** ≤ 160 characters: the search-result snippet */
   description:
-    'Turn Terraform, OpenTofu, Docker Compose, Dockerfiles, Kubernetes, Helm and Kustomize into interactive architecture diagrams. Free, private, nothing uploaded.',
+    'Turn Terraform, Docker Compose, Kubernetes, Helm, CloudFormation and GitHub Actions into interactive architecture diagrams. Free, private, in your browser.',
   /** the one-paragraph answer to "what is InfraLens?" */
   summary:
-    'InfraLens is a free, open-source tool that turns infrastructure-as-code into an interactive architecture diagram. Drop in Terraform or OpenTofu (HCL or a plan JSON), Docker Compose files, Dockerfiles, Kubernetes manifests, Helm charts or Kustomize overlays, and it draws the architecture, explains every block in plain English, replays the deploy order step by step and flags security issues. It runs entirely in your browser: your code is never uploaded.',
+    'InfraLens is a free, open-source tool that turns infrastructure-as-code into an interactive architecture diagram. Drop in Terraform or OpenTofu (HCL or a plan JSON), Docker Compose files, Dockerfiles, Kubernetes manifests, Helm charts, Kustomize overlays, AWS CloudFormation or SAM templates, or GitHub Actions workflows, and it draws the architecture, explains every block in plain English, replays the deploy order step by step and flags security issues. A visual builder generates Docker Compose stacks and Terraform for AWS. It runs entirely in your browser: your code is never uploaded.',
   keywords: [
     'terraform diagram',
     'terraform visualizer',
@@ -29,6 +29,11 @@ export const SITE = {
     'kubernetes diagram',
     'helm chart visualizer',
     'kustomize',
+    'cloudformation diagram',
+    'aws sam',
+    'github actions visualizer',
+    'ci/cd pipeline diagram',
+    'terraform generator',
     'opentofu',
     'architecture diagram generator',
     'cloud architecture diagram',
@@ -46,7 +51,8 @@ export const FEATURES: { title: string; text: string }[] = [
   { title: 'Deploy simulation', text: 'Replays `tofu apply`, `docker compose up`, `docker build` or `kubectl apply` step by step in dependency order.' },
   { title: 'Security hints', text: 'Offline checks for open admin ports, public buckets and databases, unencrypted storage, privileged containers, committed secrets, wildcard RBAC and more.' },
   { title: 'Compare versions', text: 'Load two versions of a project and see what a change adds, removes or modifies, block by block.' },
-  { title: 'Builder and load test', text: 'Drag and drop a Docker Compose stack, get validated files, and load-test it with a queueing model or for real with Docker and k6.' },
+  { title: 'Visual builder', text: 'Drag and drop a Docker Compose stack or AWS infrastructure and get validated compose.yaml or Terraform files with secure defaults.' },
+  { title: 'Load testing', text: 'Load-test a Compose design with a queueing model, or for real with Docker and k6 through an optional local helper.' },
   { title: 'Export and share', text: 'Export PNG, vector SVG, Mermaid or draw.io; share a project as a link that carries the code in the URL fragment.' },
   { title: 'Private by design', text: 'No backend, no account, no analytics, no third-party requests. Everything runs in your browser.' },
 ]
@@ -58,6 +64,8 @@ export const FORMATS: { name: string; files: string }[] = [
   { name: 'Kubernetes', files: 'YAML manifests (multi-document, kind: List)' },
   { name: 'Helm', files: 'Chart.yaml, values.yaml, templates/' },
   { name: 'Kustomize', files: 'kustomization.yaml bases and overlays' },
+  { name: 'AWS CloudFormation / SAM', files: 'templates in YAML (`!Ref`, `!GetAtt`, `!Sub`…) or JSON' },
+  { name: 'GitHub Actions', files: '.github/workflows/*.yml, action.yml' },
 ]
 
 export interface Faq {
@@ -85,8 +93,16 @@ export const FAQ: Faq[] = [
     a: 'No. InfraLens has no backend. Files are read and parsed in your browser, nothing is sent to a server, and the site makes no third-party requests (even the fonts are self-hosted). Share links keep the code in the URL fragment, which browsers never send to servers.',
   },
   {
-    q: 'Does InfraLens find security issues in Terraform, Docker or Kubernetes?',
-    a: 'It runs offline best-practice checks: internet-open admin and database ports, public buckets and databases, unencrypted storage, IAM wildcards, hard-coded secrets, privileged containers, docker.sock mounts, root users, unpinned images, committed Kubernetes Secrets, pods without a NetworkPolicy and wildcard RBAC. Only literal values are checked, so it complements, not replaces, a full scanner.',
+    q: 'Can InfraLens draw AWS CloudFormation templates and GitHub Actions workflows?',
+    a: 'Yes. CloudFormation and SAM templates (YAML with short-form tags like `!Ref` and `!GetAtt`, or JSON) become an AWS architecture diagram with nested stacks and cross-stack imports. GitHub Actions workflows become a pipeline diagram: jobs, `needs`, matrices, reusable workflows and every step, and the simulation replays a run job by job.',
+  },
+  {
+    q: 'Can I design infrastructure visually and generate Terraform or docker-compose.yml?',
+    a: 'Yes. The builder lets you drag and drop components and connect them. It generates a validated compose.yaml with .env, NGINX config and Dockerfiles, or a Terraform project for AWS (VPC, ALB, ECS Fargate, RDS, S3, Lambda and more) with secure defaults that passes `terraform validate`.',
+  },
+  {
+    q: 'Does InfraLens find security issues in Terraform, Docker, Kubernetes or GitHub Actions?',
+    a: 'It runs offline best-practice checks: internet-open admin and database ports, public buckets and databases, unencrypted storage, IAM wildcards, hard-coded secrets, privileged containers, docker.sock mounts, root users, unpinned images, committed Kubernetes Secrets, pods without a NetworkPolicy, wildcard RBAC, and in GitHub Actions script injection, `pull_request_target` misuse and actions not pinned to a commit. Only values fixed in the code are checked, so it complements, not replaces, a full scanner.',
   },
   {
     q: 'Can I simulate terraform apply or docker compose up?',
