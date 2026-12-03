@@ -9,6 +9,10 @@ export const isYamlName = (p: string) => /\.ya?ml$/i.test(p)
 
 /** Kustomize's file names (kustomize accepts exactly these three) */
 export const isKustomizationFile = (p: string) => /^(kustomization\.ya?ml|Kustomization)$/.test(base(p))
+/** Helm chart pieces: Chart.yaml, and templates (incl. `_helpers.tpl`) inside a `templates/` folder */
+export const isChartFile = (p: string) => base(p) === 'Chart.yaml'
+const isChartTemplate = (f: SourceFile) =>
+  /(^|[\\/])templates[\\/]/.test(f.path) && (/\.tpl$/i.test(f.path) || (isYamlName(f.path) && /\{\{[\s\S]*?\}\}/.test(f.content)))
 /** chart values (`values.yaml`, `values-prod.yaml` …): read by the Helm renderer, never a manifest or a Compose file */
 const isValuesFile = (p: string) => /^values([.-][\w.-]+)?\.ya?ml$/i.test(base(p))
 
@@ -16,8 +20,8 @@ const isValuesFile = (p: string) => /^values([.-][\w.-]+)?\.ya?ml$/i.test(base(p
 export function detectFormat(f: SourceFile): Format | undefined {
   if (/\.(tf|tofu)$/i.test(f.path)) return 'terraform'
   if (isDockerfileName(f.path)) return 'dockerfile'
-  // Kustomize is rendered into Kubernetes manifests before the adapters run
-  if (isKustomizationFile(f.path)) return 'kubernetes'
+  // Helm charts and Kustomize are rendered into Kubernetes manifests before the adapters run
+  if (isKustomizationFile(f.path) || isChartFile(f.path) || isChartTemplate(f)) return 'kubernetes'
   // `tofu show -json` output (plan or state); `.tf.json` config is a different thing and unsupported
   if (/\.json$/i.test(f.path) && !/\.tf\.json$/i.test(f.path)) return looksLikePlanJson(f.content) ? 'tfplan' : undefined
   if (isYamlName(f.path)) {
@@ -62,11 +66,11 @@ export function isKubernetesYaml(path: string, content: string): boolean {
 }
 
 /**
- * File names worth reading from an upload. Besides configs: an extension-less
+ * File names worth reading from an upload. Besides configs: Helm `_helpers.tpl`, an extension-less
  * `Kustomization`, and `*.env` / `*.properties` files that Kustomize generators read.
  */
 export const WANTED_FILE = (p: string) =>
-  /\.(tf|tofu|tfvars|ya?ml|properties|env)$/i.test(p) ||
+  /\.(tf|tofu|tfvars|ya?ml|tpl|properties|env)$/i.test(p) ||
   isDockerfileName(p) ||
   /(^|[\\/])\.env(\.[\w.-]+)?$/.test(p) ||
   /(^|[\\/])Kustomization$/.test(p) ||

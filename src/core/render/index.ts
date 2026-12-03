@@ -1,10 +1,11 @@
 /**
- * Pre-render step of `buildProject`: Kustomize overlays (and Helm charts) become
+ * Pre-render step of `buildProject`: Kustomize overlays and Helm charts become
  * plain manifests that the Kubernetes adapter reads like uploaded files.
  */
 import type { SourceFile } from '../model/build'
 import type { RenderOutput, RenderedFile } from './common'
 import { renderKustomize } from './kustomize'
+import { renderHelm } from './helm'
 
 export type { RenderedFile } from './common'
 
@@ -28,6 +29,8 @@ export function renderSources(files: SourceFile[], chosenRoot?: string): RenderA
       out.rootKind = kind
     }
   }
+  // Kustomize first: an overlay choice wins over a values-file choice when both exist
   add(renderKustomize(files, chosenRoot, taken), 'kustomize', 'overlay')
+  add(renderHelm(files, chosenRoot, taken), 'helm', 'values')
   return out
 }

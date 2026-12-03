@@ -29,7 +29,10 @@ describe('detectFormat: Kubernetes', () => {
     expect(d('all.yml', `---\n# comment\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n---\napiVersion: v1\nkind: Secret\n`)).toBe('kubernetes')
     expect(d('list.yaml', 'apiVersion: v1\nkind: List\nitems: []\n')).toBe('kubernetes')
     expect(d('chart/templates/deploy.yaml', 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n')).toBe('kubernetes')
-    // Kustomize files are claimed for the renderer (buildProject never applies them as manifests)
+    // Helm charts and Kustomize files are claimed for the renderers
+    expect(d('chart/Chart.yaml', 'apiVersion: v2\nname: shop\nversion: 0.1.0\n')).toBe('kubernetes')
+    expect(d('chart/templates/_helpers.tpl', '{{ define "x" }}x{{ end }}')).toBe('kubernetes')
+    expect(d('chart/templates/cm.yaml', '{{- if .Values.on }}\n{{ include "cm" . }}\n{{- end }}\n')).toBe('kubernetes')
     expect(d('kustomization.yaml', 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [a.yaml]\n')).toBe('kubernetes')
     expect(d('overlays/prod/Kustomization', 'resources: [../../base]\n')).toBe('kubernetes')
   })
@@ -38,7 +41,6 @@ describe('detectFormat: Kubernetes', () => {
     expect(d('stack.yaml', 'services:\n  a:\n    image: nginx\n')).toBe('compose')
     expect(d('.github/workflows/ci.yml', 'name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n')).toBeUndefined()
     expect(d('.gitlab-ci.yml', 'stages: [test]\ntest:\n  script: npm test\n')).toBeUndefined()
-    expect(d('chart/Chart.yaml', 'apiVersion: v2\nname: shop\nversion: 0.1.0\n')).toBeUndefined()
     expect(d('chart/values.yaml', 'replicaCount: 2\nimage:\n  repository: nginx\n')).toBeUndefined()
     // values files are never Compose, even with a top-level services: key
     expect(d('chart/values-prod.yaml', 'services:\n  api:\n    port: 80\n')).toBeUndefined()
@@ -88,7 +90,7 @@ describe('Kubernetes adapter: odd input never crashes', () => {
     const p = k8s('apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ include "shop.fullname" . }}\n', 'chart/templates/deploy.yaml')
     expect(p.nodes.size).toBe(0)
     expect(p.errors[0]).toMatchObject({ line: 4 })
-    expect(p.errors[0].message).toMatch(/Helm templates aren't rendered yet/)
+    expect(p.errors[0].message).toMatch(/Helm template outside a chart/)
   })
 
   it('flags duplicates and odd shapes in specs', () => {

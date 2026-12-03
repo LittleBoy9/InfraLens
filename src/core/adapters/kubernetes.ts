@@ -131,7 +131,11 @@ export function kubernetesAdapter(files: SourceFile[], opts: { rendered?: Set<st
     const helmAt = opts.rendered?.has(f.path) ? -1 : f.content.search(/\{\{[\s\S]*?\}\}/)
     if (helmAt >= 0) {
       const line = f.content.slice(0, helmAt).split('\n').length
-      errors.push({ file: f.path, line, message: "Helm templates aren't rendered yet: this file has {{ }} expressions, so it was skipped. Run `helm template` and upload the output instead." })
+      errors.push({
+        file: f.path,
+        line,
+        message: 'Helm template outside a chart: this file has {{ }} expressions but no Chart.yaml came with it, so it was skipped. Upload the whole chart folder (Chart.yaml, values.yaml, templates/) to render it.',
+      })
       continue
     }
     const lc = new LineCounter()
