@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { FAQ, headTags, jsonLd, llmsTxt, robotsTxt, SITE, sitemapXml, staticContent } from './seo'
 
@@ -50,5 +51,10 @@ describe('SEO / AEO content', () => {
     expect(l.startsWith('# InfraLens\n\n> ')).toBe(true)
     expect(l).toContain(SITE.repo)
     expect(l).toContain('## FAQ')
+  })
+
+  it('the README FAQ lists every question the site answers (keep both in sync)', () => {
+    const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
+    for (const f of FAQ) expect(readme, f.q).toContain(`<summary><b>${f.q}</b></summary>`)
   })
 })
