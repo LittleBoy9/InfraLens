@@ -155,4 +155,10 @@ describe('detect', () => {
     expect(WANTED_FILE('proj\\.env')).toBe(true)
     expect(detectFormat({ path: 'proj\\api\\Dockerfile', content: 'FROM x' })).toBe('dockerfile')
   })
+  it('reads the extra files Kustomize needs', () => {
+    expect(WANTED_FILE('overlays/prod/Kustomization')).toBe(true)
+    expect(WANTED_FILE('overlays/prod/secrets.env')).toBe(true)
+    expect(WANTED_FILE('config/app.properties')).toBe(true)
+    expect(WANTED_FILE('notes/Kustomization.md')).toBe(false)
+  })
 })

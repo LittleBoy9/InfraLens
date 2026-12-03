@@ -139,6 +139,13 @@ export function SourcePanel(props: Props) {
           <X size={15} />
         </button>
       </header>
+      {project.rendered.get(file) ? <p className="srcpanel-rendered">{project.rendered.get(file)!.note}</p> : null}
+      {project.renderInputs.has(file) ? (
+        <p className="srcpanel-rendered">
+          Input of a {project.renderInputs.get(file) === 'helm' ? 'Helm chart' : 'Kustomize build'}: the diagram shows the rendered result, not this file on
+          its own.
+        </p>
+      ) : null}
       {isPlanFile(project, file) ? (
         <p className="srcpanel-note">
           Plan JSON isn't shown here: it holds raw values, secrets included, often on one line. Select a resource to see its masked before → after

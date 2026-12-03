@@ -7,14 +7,22 @@ const base = (p: string) => p.split(/[\\/]/).pop() ?? p
 export const isDockerfileName = (p: string) => /^(Dockerfile|Containerfile)(\.[\w.-]+)?$|\.(dockerfile|containerfile)$/i.test(base(p))
 export const isYamlName = (p: string) => /\.ya?ml$/i.test(p)
 
+/** Kustomize's file names (kustomize accepts exactly these three) */
+export const isKustomizationFile = (p: string) => /^(kustomization\.ya?ml|Kustomization)$/.test(base(p))
+/** chart values (`values.yaml`, `values-prod.yaml` …): read by the Helm renderer, never a manifest or a Compose file */
+const isValuesFile = (p: string) => /^values([.-][\w.-]+)?\.ya?ml$/i.test(base(p))
+
 /** Which adapter understands this file (undefined = helper file or unsupported) */
 export function detectFormat(f: SourceFile): Format | undefined {
   if (/\.(tf|tofu)$/i.test(f.path)) return 'terraform'
   if (isDockerfileName(f.path)) return 'dockerfile'
+  // Kustomize is rendered into Kubernetes manifests before the adapters run
+  if (isKustomizationFile(f.path)) return 'kubernetes'
   // `tofu show -json` output (plan or state); `.tf.json` config is a different thing and unsupported
   if (/\.json$/i.test(f.path) && !/\.tf\.json$/i.test(f.path)) return looksLikePlanJson(f.content) ? 'tfplan' : undefined
   if (isYamlName(f.path)) {
     const name = base(f.path).toLowerCase()
+    if (isValuesFile(name)) return undefined
     if (/^(docker-)?compose([.-][\w.-]+)?\.ya?ml$/.test(name)) return 'compose'
     // any other YAML whose top level has a `services:` map and isn't K8s / CI
     if (/^services\s*:/m.test(f.content) && !/^(apiVersion|kind|jobs|on|stages)\s*:/m.test(f.content)) return 'compose'
@@ -37,7 +45,8 @@ const NOT_MANIFEST_API = /^(kustomize\.config\.k8s\.io|skaffold|kind\.x-k8s\.io|
 /**
  * Kubernetes manifest: some YAML document has a top-level `apiVersion:` and `kind:`.
  * Chart.yaml / values.yaml, kubeconfig (`kind: Config`), Kustomize and tool configs are not
- * manifests. Helm templates (`{{ }}`) are claimed so the adapter can say they aren't rendered.
+ * manifests (Chart.yaml / kustomization files are claimed earlier, for the renderers). Helm templates
+ * (`{{ }}`) are claimed: inside a chart they are rendered, outside one the adapter reports them.
  */
 export function isKubernetesYaml(path: string, content: string): boolean {
   if (NOT_MANIFEST_NAME.test(base(path))) return false
@@ -52,6 +61,13 @@ export function isKubernetesYaml(path: string, content: string): boolean {
   return true
 }
 
-/** File names worth reading from an upload */
+/**
+ * File names worth reading from an upload. Besides configs: an extension-less
+ * `Kustomization`, and `*.env` / `*.properties` files that Kustomize generators read.
+ */
 export const WANTED_FILE = (p: string) =>
-  /\.(tf|tofu|tfvars|ya?ml)$/i.test(p) || isDockerfileName(p) || /(^|[\\/])\.env(\.[\w.-]+)?$/.test(p) || isPlanJsonCandidate(p)
+  /\.(tf|tofu|tfvars|ya?ml|properties|env)$/i.test(p) ||
+  isDockerfileName(p) ||
+  /(^|[\\/])\.env(\.[\w.-]+)?$/.test(p) ||
+  /(^|[\\/])Kustomization$/.test(p) ||
+  isPlanJsonCandidate(p)

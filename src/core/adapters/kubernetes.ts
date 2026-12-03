@@ -118,7 +118,8 @@ const isEmptySelector = (sel: unknown) => {
   return !Object.keys(asObj('matchLabels' in s || 'matchExpressions' in s ? s.matchLabels : s)).length && !asList(s.matchExpressions).length
 }
 
-export function kubernetesAdapter(files: SourceFile[]): AdapterResult {
+/** `rendered`: paths made by the Helm / Kustomize renderers (their `{{ }}` is literal output, not template code) */
+export function kubernetesAdapter(files: SourceFile[], opts: { rendered?: Set<string> } = {}): AdapterResult {
   const errors: AdapterResult['errors'] = []
   const unresolved: AdapterResult['unresolved'] = []
   const objects: K8sObject[] = []
@@ -127,7 +128,7 @@ export function kubernetesAdapter(files: SourceFile[]): AdapterResult {
   // ---------------------------------------------------------------- 1. read every document
   const pending: Omit<K8sObject, 'id' | 'namespace'>[] = []
   for (const f of files) {
-    const helmAt = f.content.search(/\{\{[\s\S]*?\}\}/)
+    const helmAt = opts.rendered?.has(f.path) ? -1 : f.content.search(/\{\{[\s\S]*?\}\}/)
     if (helmAt >= 0) {
       const line = f.content.slice(0, helmAt).split('\n').length
       errors.push({ file: f.path, line, message: "Helm templates aren't rendered yet: this file has {{ }} expressions, so it was skipped. Run `helm template` and upload the output instead." })

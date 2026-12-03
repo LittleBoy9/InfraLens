@@ -36,7 +36,9 @@ const CLUSTER_SCOPED = new Set(['ClusterRole', 'ClusterRoleBinding'])
 export function k8sObjects(p: Project): K8sObject[] {
   const out: K8sObject[] = []
   for (const f of p.files) {
-    if (detectFormat(f) !== 'kubernetes' || /\{\{[\s\S]*?\}\}/.test(f.content)) continue
+    // renderer inputs (chart templates, Kustomize bases and patches) are checked through their rendered output
+    if (p.renderInputs.has(f.path) || detectFormat(f) !== 'kubernetes') continue
+    if (!p.rendered.has(f.path) && /\{\{[\s\S]*?\}\}/.test(f.content)) continue
     const lc = new LineCounter()
     let docs
     try {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { ArrowDown, ArrowRight, Wand2, Eye, Flame, GitCompare, Hammer, Layers, Moon, Sun, Tag, Upload } from 'lucide-react'
-import { buildProject, type SourceFile } from '../../core/model/build'
+import { buildProject, ROOT_KIND_TEXT, type SourceFile } from '../../core/model/build'
 import { computeView, type ViewMode } from '../../core/model/view'
 import { issuesByNode, runChecks } from '../../core/checks'
 import type { DirectionChoice } from '../../core/model/layout'
@@ -256,10 +256,10 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
                 setSelected(null)
                 closeCode()
                 setRoot(e.target.value)
-              }} title="Which folder is the root module">
+              }} title={ROOT_KIND_TEXT[project.rootKind].title}>
               {project.rootCandidates.map((c) => (
                 <option key={c} value={c}>
-                  root: {c || '/'}
+                  {ROOT_KIND_TEXT[project.rootKind].prefix}: {c || '/'}
                 </option>
               ))}
             </select>
