@@ -8,6 +8,7 @@ import { gcpSample } from '../../samples/gcp'
 import { dockerSample } from '../../samples/docker'
 import { tfplanSample } from '../../samples/tfplan'
 import { kubernetesSample } from '../../samples/kubernetes'
+import { cloudformationSample } from '../../samples/cloudformation'
 
 const deps = (p: ReturnType<typeof buildProject>, id: string) => p.nodes.get(id)?.deps.map((d) => d.target) ?? []
 
@@ -98,6 +99,47 @@ describe('Terraform plan JSON', () => {
     expect(p.waves.length).toBe(3)
     expect(p.waves.flat().length).toBe(11)
     expect(p.verbs.upCmd).toBe('tofu apply plan.out')
+  })
+})
+
+describe('CloudFormation', () => {
+  const c = buildProject(cloudformationSample)
+
+  it('reads the sample without errors or dangling references', () => {
+    expect(c.formats).toEqual(['cloudformation'])
+    expect(c.primary).toBe('cloudformation')
+    expect(c.verbs.upCmd).toBe('aws cloudformation deploy')
+    expect(c.errors).toEqual([])
+    expect(c.unresolved).toEqual([])
+    expect(c.nodes.size).toBe(43)
+    expect([...c.nodes.values()].filter((n) => n.kind === 'resource').length).toBe(34)
+    expect(c.langOf('cloudformation/template.yaml')).toBe('yaml')
+  })
+
+  it('links resources through Ref, GetAtt, Sub, FindInMap, conditions and DependsOn', () => {
+    expect(deps(c, 'cfn.PublicSubnetA')).toEqual(['cfn.Vpc'])
+    expect(deps(c, 'cfn.TaskDefinition')).toEqual(expect.arrayContaining(['cfn.TaskExecutionRole', 'cfn.TaskRole', 'cfn.Database', 'cfn.UploadsBucket', 'cfn.param.ImageUri']))
+    expect(deps(c, 'cfn.TaskRole')).toEqual(['cfn.UploadsBucket'])
+    expect(deps(c, 'cfn.WebService')).toEqual(expect.arrayContaining(['cfn.Cluster', 'cfn.TargetGroup', 'cfn.mapping.EnvConfig', 'cfn.PrivateSubnetA']))
+    expect(c.nodes.get('cfn.WebService')?.deps.find((d) => d.target === 'cfn.HttpsListener')?.explicit).toBe(true)
+    expect(deps(c, 'cfn.HighCpuAlarm')).toContain('cfn.condition.IsProd')
+    expect(deps(c, 'cfn.output.AppUrl')).toEqual(['cfn.LoadBalancer'])
+    expect(c.nodes.get('cfn.param.DbPassword')?.secret).toBe(true)
+  })
+
+  it('orders the deploy in dependency waves', () => {
+    expect(c.waves.length).toBe(8)
+    expect(c.nodes.get('cfn.Vpc')?.wave).toBe(0)
+    expect(c.nodes.get('cfn.Database')?.wave).toBe(4)
+    expect(c.nodes.get('cfn.WebService')?.wave).toBe(6)
+    expect(c.nodes.get('cfn.HighCpuAlarm')?.wave).toBe(7)
+  })
+
+  it('nests subnets in the VPC and draws associations as edges in the Easy view', () => {
+    const v = computeView(c, 'easy')
+    expect(v.nodes.find((n) => n.id === 'cfn.PrivateSubnetA')?.parent).toBe('cfn.Vpc')
+    expect(v.nodes.some((n) => n.id === 'cfn.PublicSubnetARoutes')).toBe(false)
+    expect(v.edges.some((e) => e.source === 'cfn.PublicRouteTable' && e.target === 'cfn.PublicSubnetA' && e.style === 'glue')).toBe(true)
   })
 })
 
