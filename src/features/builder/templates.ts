@@ -50,7 +50,8 @@ export const TEMPLATES: Template[] = [
     image: 'nginx:1.27-alpine',
     containerPort: 80,
     publish: 80,
-    healthcheck: ['CMD', 'wget', '-qO-', 'http://localhost:{port}/healthz'],
+    // 127.0.0.1, not localhost: Alpine's wget tries ::1 first and nginx only listens on IPv4
+    healthcheck: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:{port}/healthz'],
     perf: { capacity: 8000, latencyMs: 1 },
   },
   {
