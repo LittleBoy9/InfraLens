@@ -6,6 +6,7 @@ import { awsSample } from '../../samples/aws'
 import { azureSample } from '../../samples/azure'
 import { gcpSample } from '../../samples/gcp'
 import { dockerSample } from '../../samples/docker'
+import { cloudformationSample } from '../../samples/cloudformation'
 
 const linesOf = (p: Project, path: string) => splitLines(p.files.find((f) => f.path === path)!.content)
 const range = (p: Project, id: string) => {
@@ -44,6 +45,21 @@ describe('node line ranges', () => {
       // the next line is blank, a sibling or dedented: nothing of the entry is left out
       const next = lines[n.endLine] ?? ''
       const indent = (s: string) => s.length - s.trimStart().length
+      expect(next.trim() === '' || indent(next) <= indent(lines[n.line - 1]), n.id).toBe(true)
+    }
+  })
+
+  it('CloudFormation resources, parameters and outputs cover their whole YAML entry', () => {
+    const p = buildProject(cloudformationSample)
+    expect(range(p, 'cfn.param.EnvName')).toEqual([5, 9])
+    expect(range(p, 'cfn.Vpc')).toEqual([33, 40])
+    expect(range(p, 'cfn.InternetGateway')).toEqual([72, 73])
+    expect(range(p, 'cfn.output.DatabaseEndpoint')).toEqual([364, 365])
+    const lines = linesOf(p, 'cloudformation/template.yaml')
+    const indent = (s: string) => s.length - s.trimStart().length
+    for (const n of p.nodes.values()) {
+      expect(lines[n.line - 1], n.id).toMatch(new RegExp(`^\\s*${n.name}:`))
+      const next = lines[n.endLine] ?? ''
       expect(next.trim() === '' || indent(next) <= indent(lines[n.line - 1]), n.id).toBe(true)
     }
   })

@@ -12,6 +12,7 @@ import { composeAdapter } from '../adapters/compose'
 import { dockerfileAdapter } from '../adapters/dockerfile'
 import { kubernetesAdapter } from '../adapters/kubernetes'
 import { tfplanAdapter } from '../adapters/tfplan'
+import { cloudformationAdapter } from '../adapters/cloudformation'
 import { githubActionsAdapter } from '../adapters/githubActions'
 import { renderSources } from '../render'
 import type { RemoteInclude } from '../adapters/composeRemote'
@@ -21,7 +22,14 @@ export interface SourceFile {
   content: string
 }
 
-export type Format = 'terraform' | 'compose' | 'dockerfile' | 'kubernetes' | 'tfplan' | 'github-actions'
+export type Format = 'terraform' | 'compose' | 'dockerfile' | 'kubernetes' | 'tfplan' | 'cloudformation' | 'github-actions'
+
+/**
+ * Caption word for a module box: a Terraform / OpenTofu module or a CloudFormation nested stack.
+ * Other formats reuse kind `module` for their own boxes (e.g. a GitHub Actions workflow) and get none.
+ */
+export const moduleWord = (n: InfraNode): string | undefined =>
+  n.kind !== 'module' ? undefined : n.format === 'cloudformation' ? 'nested stack' : isTerraformFamily(n.format) ? 'module' : undefined
 
 /** Terraform-shaped nodes (HCL or plan JSON): addresses as ids, "read" data sources */
 export const isTerraformFamily = (f: Format) => f === 'terraform' || f === 'tfplan'
@@ -84,6 +92,8 @@ export interface InfraNode {
   creatable?: boolean
   /** nesting rank when used as a container in the Easy view (lower = outer) */
   containerRank?: number
+  /** only connects two other resources: hidden in the Easy view and drawn as an edge (default: Terraform GLUE_PATTERN) */
+  glue?: boolean
   /** shown when a required input has no value */
   requiredHint?: string
   /** extra explanatory notes shown in the details panel */
@@ -136,6 +146,7 @@ export const VERBS: Record<Format, Verbs> = {
   tfplan: { upCmd: 'tofu apply plan.out', downCmd: '', upLabel: 'Simulate apply', downLabel: '', doing: 'Applying', undoing: 'Undoing', noun: 'planned changes' },
   dockerfile: { upCmd: 'docker build', downCmd: 'docker image rm', upLabel: 'Simulate build', downLabel: 'Remove', doing: 'Building', undoing: 'Removing', noun: 'build stages' },
   kubernetes: { upCmd: 'kubectl apply -f .', downCmd: 'kubectl delete -f .', upLabel: 'Simulate apply', downLabel: 'Delete', doing: 'Applying', undoing: 'Deleting', noun: 'objects' },
+  cloudformation: { upCmd: 'aws cloudformation deploy', downCmd: 'aws cloudformation delete-stack', upLabel: 'Simulate deploy', downLabel: 'Delete stack', doing: 'Creating', undoing: 'Deleting', noun: 'resources' },
   // a pipeline run has no reverse: empty downLabel hides it
   'github-actions': { upCmd: 'gh workflow run', downCmd: '', upLabel: 'Run workflow', downLabel: '', doing: 'Running', undoing: 'Cancelling', noun: 'jobs' },
 }
@@ -146,6 +157,7 @@ export const FORMAT_LABEL: Record<Format, string> = {
   dockerfile: 'Dockerfile',
   kubernetes: 'Kubernetes',
   tfplan: 'Terraform / OpenTofu plan JSON',
+  cloudformation: 'AWS CloudFormation',
   'github-actions': 'GitHub Actions',
 }
 
@@ -200,7 +212,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
   const render = renderSources(uploaded, chosenRoot)
   const rendered: Project['rendered'] = new Map(render.files.map((f) => [f.path, { tool: f.tool, from: f.from, note: f.note }]))
   const files: SourceFile[] = [...uploaded, ...render.files.map((f) => ({ path: f.path, content: f.content }))]
-  const byFormat: Record<Format, SourceFile[]> = { terraform: [], compose: [], dockerfile: [], kubernetes: [], tfplan: [], 'github-actions': [] }
+  const byFormat: Record<Format, SourceFile[]> = { terraform: [], compose: [], dockerfile: [], kubernetes: [], tfplan: [], cloudformation: [], 'github-actions': [] }
   const extras: SourceFile[] = [] // .tfvars, .env …
   const langs = new Map<string, ReturnType<Project['langOf']>>()
   for (const f of files) {
@@ -268,6 +280,8 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
   }
   if (byFormat.tfplan.length) merge('tfplan', () => tfplanAdapter(byFormat.tfplan), byFormat.tfplan)
   if (byFormat.dockerfile.length) runEach('dockerfile', byFormat.dockerfile, dockerfileAdapter)
+  // CloudFormation: all templates together (nested stacks, Fn::ImportValue across stacks)
+  if (byFormat.cloudformation.length) merge('cloudformation', () => cloudformationAdapter(byFormat.cloudformation), byFormat.cloudformation)
   if (byFormat.compose.length) {
     merge(
       'compose',
@@ -398,6 +412,7 @@ export function nodeLabel(project: Project, id: string): string {
   const n = project.nodes.get(id)
   if (!n || isTerraformFamily(n.format)) return displayAddr(id)
   if (n.format === 'dockerfile') return `${n.file} › ${n.kind === 'output' ? 'final image' : n.name}`
+  if (n.format === 'cloudformation') return cfnLabel(n)
   if (n.format === 'kubernetes') {
     // k8s.<namespace>.<Kind>.<name> (namespaced) or k8s.<Kind>.<name> (cluster-scoped)
     const ns = /^k8s\.([a-z0-9][a-z0-9-]*)\.[A-Z]/.exec(n.id)?.[1]
@@ -406,6 +421,14 @@ export function nodeLabel(project: Project, id: string): string {
   if (n.format === 'github-actions') return ghaLabel(n)
   const kind = n.id.replace(/^.*\//, '').split('.')[0]
   return kind === 'host' ? 'host' : `${kind} ${n.name}`
+}
+
+/** CloudFormation: `Vpc`, `param Env`, `output ApiUrl`, nested `NetworkStack › Vpc`, several templates `app.yaml › Vpc` */
+function cfnLabel(n: InfraNode): string {
+  const word = n.pillLabel && n.kind !== 'resource' && n.kind !== 'module' ? `${n.pillLabel} ` : ''
+  const file = n.id.includes('#') ? `${n.id.slice(0, n.id.indexOf('#'))} › ` : ''
+  const stacks = n.modulePath.map((m) => `${m.slice(m.lastIndexOf('.') + 1)} › `).join('')
+  return `${file}${stacks}${word}${n.name}`
 }
 
 /** GitHub Actions: `secrets.X`, `workflow ci.yml`, `ci.yml › build` */

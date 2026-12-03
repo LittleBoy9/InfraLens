@@ -19,6 +19,10 @@ Every format becomes the same graph of `InfraNode`s:
     `isTerraformFamily(format)` covers both Terraform formats (labels, "read" badge, glue).
   - Kubernetes: `k8s.<namespace>.<Kind>.<name>` (namespace defaults to
     `default`), cluster-scoped kinds `k8s.<Kind>.<name>` (`k8s.Namespace.shop`).
+  - CloudFormation: `cfn.<LogicalId>`, `cfn.param.<Name>`, `cfn.mapping.<Name>`,
+    `cfn.condition.<Name>`, `cfn.output.<Name>`; several root templates → prefixed
+    `<path>#cfn.…`; inside an expanded nested stack the stack id is the prefix
+    (`cfn.Network.Vpc`, `cfn.Network.output.VpcId`).
   - GitHub Actions: `<path>#workflow` (box), `<path>#job.<key>` (job or matrix box),
     `<path>#job.<key>[i]` (matrix run), `<path>#job.<key>.service.<name>`, `<path>#on.<event>`,
     `<path>#input.<name>`, `<path>#env.<NAME>`, `<path>#action` (action.yml), shared
@@ -32,7 +36,8 @@ Every format becomes the same graph of `InfraNode`s:
   shown on edges and in the details panel. `explicit` = depends_on (dashed edge).
 - Presentation overrides (all optional): `kindLabel`, `pillLabel`, `easy`
   (force visible in Easy view), `creatable` (override whether it's a build step),
-  `containerRank` (nest others inside it), `requiredHint`, `notes[]`, `secret`,
+  `containerRank` (nest others inside it), `glue` (hidden in Easy, drawn as an edge;
+  default = Terraform `GLUE_PATTERN`), `requiredHint`, `notes[]`, `secret`,
   `maskLines` (source lines whose values the details panel replaces with ••••,
   via `model/mask.ts`).
 - `change?: PlannedChange` (`model/change.ts`: action, before → after attrs already
@@ -58,6 +63,10 @@ Every format becomes the same graph of `InfraNode`s:
    kubeconfig `kind: Config` and tool configs — `isKubernetesYaml`. `Chart.yaml`,
    kustomization files and chart templates (`templates/*.tpl`, `templates/*.yaml` with
    `{{ }}`) are claimed as Kubernetes so uploads of only a chart / overlay are accepted).
+   CloudFormation: `looksLikeCloudFormation` — `AWSTemplateFormatVersion`, a SAM
+   `Transform`, or a column-0 `Resources:` with indented `Type: AWS::|Alexa::|Custom::`
+   (JSON: the same keys), in `.yaml/.yml`, `.json` (after the plan-JSON sniff) and
+   `.template`; a `templates/` YAML with `{{resolve:…}}` is CloudFormation, not Helm).
    GitHub Actions (`isGithubActionsYaml`, checked first): top-level `on:` + `jobs:` under
    `.github|.gitea|.forgejo/workflows/`, or anywhere with `runs-on:` / `uses:` and no
    `apiVersion/kind/services/stages/Resources`; `action.yml|yaml` with `runs:`.
@@ -192,6 +201,30 @@ All return `AdapterResult { nodes, errors, unresolved, providers?, rootDir?, roo
   `applyAfter` = their users, everything else ignores deps on removed objects. A
   replacement is one step; create_before_destroy timing isn't modelled.
 
+- `cloudformation.ts` — all templates in one run. `parseTemplate` = `yaml`
+  `parseDocument` with `customTags` (`CFN_TAGS`): every short form (`!Ref`, `!GetAtt a.b`
+  and list form, `!Sub` string / `[string, vars]`, `!If` … `!Condition`) resolves to its
+  long form, so the rest only sees `{ Ref }` / `{ 'Fn::X': … }`; JSON goes through the same
+  parser (line numbers for free). Parameters = `variable` (`pillLabel: param`, Default as
+  value, `NoEcho` masked), Mappings / Conditions = `local`, Outputs = `output` (Export
+  noted). References are collected after every node exists (`jobs`): `Ref` / `GetAtt` /
+  `Sub ${X}` / `${X.Attr}` (pseudo params and `${!x}` ignored), `FindInMap` → mapping,
+  `If` / `Condition` → condition, `DependsOn` explicit, resource `Condition:` → dep + note.
+  `via` = top-level property name. Nested stacks (`AWS::CloudFormation::Stack`
+  TemplateURL, SAM `Application` Location; relative path or a unique file name in the
+  upload) are expanded `module` nodes like local Terraform modules: parent `Parameters`
+  feed the child's param nodes, `GetAtt Stack.Outputs.X` → the child's output; templates
+  used as children are not roots. `Fn::ImportValue` is matched against `Export.Name` of
+  the *other* templates by literal parts (`${AWS::StackName}` = wildcard, `Ref` param →
+  its Default); one match → dep on that output, else `unresolved`. SAM: Api / HttpApi
+  events without RestApiId/ApiId create the implicit `ServerlessRestApi` /
+  `ServerlessHttpApi` (`implicit: true`); APIs depend on their functions (like a K8s
+  Service on its pods); generated names (`FnRole`, `ApiProdStage`) resolve to their
+  source. Literal secret-named properties are masked (`maskLines`). Types: `cfnTypeInfo`
+  in `catalog.ts` (Terraform twin via `CFN_TO_TF` for name / rank / glue, `CFN_EXACT` for
+  CloudFormation-only and SAM types, a generic fallback through the Terraform `RULES`).
+  Tests: `adapters/cloudformation.test.ts`.
+
 ### Recipe: add a format
 
 1. Add to `Format` + `VERBS` + `FORMAT_LABEL` in `model/build.ts`.
@@ -311,7 +344,7 @@ Static security / best-practice hints: `runChecks(project) → Finding[]`
 plus `issuesByNode` / `countBySeverity` for the UI.
 
 - Rules are data: `{ id, format, severity, title, why, fix, check(project) → Hit[] }`
-  in `terraform.ts`, `compose.ts`, `dockerfile.ts`, `kubernetes.ts`, `githubActions.ts`; a `Hit` may override any text
+  in `terraform.ts`, `compose.ts`, `dockerfile.ts`, `kubernetes.ts`, `cloudformation.ts`, `githubActions.ts`; a `Hit` may override any text
   or the severity (e.g. port 22 = high, 8080 = medium). `runChecks` skips rules
   whose format isn't present and swallows a rule's exception.
 - **Only literal values fire.** Expressions/references (`var.x`, `${VAR}`, `$ARG`)
@@ -321,6 +354,9 @@ plus `issuesByNode` / `countBySeverity` for the UI.
   adapter's ids. Kubernetes: `k8sObjects` (per document, `kind: List` items,
   Helm templates and `renderInputs` skipped, rendered files read) and pod-spec helpers per workload kind; a container's
   `securityContext` wins over the pod's; `$(VAR)` env values are references.
+  CloudFormation: `cfnResources` re-parses each template (`parseTemplate`) and maps
+  resources to nodes by file + logical id (a template used by two nested stacks gets
+  both); intrinsic functions are references, never flagged. Tests: `checks/cloudformation.test.ts`.
 - GitHub Actions rules re-read files with `readGhaFiles` and attach to the job (or matrix box),
   workflow box or action node. Severity choices are documented at the top of
   `checks/githubActions.ts` (GitHub's own `actions/*` / `github/*` actions and local ones are

@@ -34,7 +34,8 @@ describe('detection', () => {
     expect(detectFormat({ path: 'k8s/deploy.yaml', content: 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: x\n' })).toBe('kubernetes')
     expect(detectFormat({ path: '.gitlab-ci.yml', content: 'stages: [test]\ntest:\n  script: echo\n' })).toBeUndefined()
     expect(detectFormat({ path: 'azure-pipelines.yml', content: 'trigger: [main]\njobs:\n  - job: a\n    pool:\n      vmImage: ubuntu-latest\n' })).toBeUndefined()
-    expect(detectFormat({ path: 'template.yaml', content: 'AWSTemplateFormatVersion: "2010-09-09"\nResources:\n  B:\n    Type: AWS::S3::Bucket\n' })).toBeUndefined()
+    // a CloudFormation template is CloudFormation, never a workflow
+    expect(detectFormat({ path: 'template.yaml', content: 'AWSTemplateFormatVersion: "2010-09-09"\nResources:\n  B:\n    Type: AWS::S3::Bucket\n' })).toBe('cloudformation')
     // on: + jobs: but nothing that runs (a random config) outside .github/workflows
     expect(detectFormat({ path: 'cfg.yml', content: 'on: true\njobs:\n  a: 1\n' })).toBeUndefined()
   })
