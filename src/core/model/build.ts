@@ -12,6 +12,7 @@ import { composeAdapter } from '../adapters/compose'
 import { dockerfileAdapter } from '../adapters/dockerfile'
 import { kubernetesAdapter } from '../adapters/kubernetes'
 import { tfplanAdapter } from '../adapters/tfplan'
+import { githubActionsAdapter } from '../adapters/githubActions'
 import { renderSources } from '../render'
 
 export interface SourceFile {
@@ -19,7 +20,7 @@ export interface SourceFile {
   content: string
 }
 
-export type Format = 'terraform' | 'compose' | 'dockerfile' | 'kubernetes' | 'tfplan'
+export type Format = 'terraform' | 'compose' | 'dockerfile' | 'kubernetes' | 'tfplan' | 'github-actions'
 
 /** Terraform-shaped nodes (HCL or plan JSON): addresses as ids, "read" data sources */
 export const isTerraformFamily = (f: Format) => f === 'terraform' || f === 'tfplan'
@@ -132,6 +133,8 @@ export const VERBS: Record<Format, Verbs> = {
   tfplan: { upCmd: 'tofu apply plan.out', downCmd: '', upLabel: 'Simulate apply', downLabel: '', doing: 'Applying', undoing: 'Undoing', noun: 'planned changes' },
   dockerfile: { upCmd: 'docker build', downCmd: 'docker image rm', upLabel: 'Simulate build', downLabel: 'Remove', doing: 'Building', undoing: 'Removing', noun: 'build stages' },
   kubernetes: { upCmd: 'kubectl apply -f .', downCmd: 'kubectl delete -f .', upLabel: 'Simulate apply', downLabel: 'Delete', doing: 'Applying', undoing: 'Deleting', noun: 'objects' },
+  // a pipeline run has no reverse: empty downLabel hides it
+  'github-actions': { upCmd: 'gh workflow run', downCmd: '', upLabel: 'Run workflow', downLabel: '', doing: 'Running', undoing: 'Cancelling', noun: 'jobs' },
 }
 
 export const FORMAT_LABEL: Record<Format, string> = {
@@ -140,6 +143,7 @@ export const FORMAT_LABEL: Record<Format, string> = {
   dockerfile: 'Dockerfile',
   kubernetes: 'Kubernetes',
   tfplan: 'Terraform / OpenTofu plan JSON',
+  'github-actions': 'GitHub Actions',
 }
 
 export interface Project {
@@ -191,7 +195,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
   const render = renderSources(uploaded, chosenRoot)
   const rendered: Project['rendered'] = new Map(render.files.map((f) => [f.path, { tool: f.tool, from: f.from, note: f.note }]))
   const files: SourceFile[] = [...uploaded, ...render.files.map((f) => ({ path: f.path, content: f.content }))]
-  const byFormat: Record<Format, SourceFile[]> = { terraform: [], compose: [], dockerfile: [], kubernetes: [], tfplan: [] }
+  const byFormat: Record<Format, SourceFile[]> = { terraform: [], compose: [], dockerfile: [], kubernetes: [], tfplan: [], 'github-actions': [] }
   const extras: SourceFile[] = [] // .tfvars, .env …
   const langs = new Map<string, ReturnType<Project['langOf']>>()
   for (const f of files) {
@@ -275,6 +279,8 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
   // Kubernetes: all manifests together (a Service in one file selects a Deployment in another)
   if (byFormat.kubernetes.length)
     merge('kubernetes', () => kubernetesAdapter(byFormat.kubernetes, { rendered: new Set(rendered.keys()) }), byFormat.kubernetes)
+  // GitHub Actions: all workflows together (reusable workflows, workflow_run and local actions cross files)
+  if (byFormat['github-actions'].length) merge('github-actions', () => githubActionsAdapter(byFormat['github-actions']), byFormat['github-actions'])
   // nothing produced but a renderer complained: still a Kubernetes project (so the errors are shown)
   if (render.errors.length && !formats.includes('kubernetes') && (render.consumed.size || render.files.length)) formats.push('kubernetes')
 
@@ -389,9 +395,24 @@ export function nodeLabel(project: Project, id: string): string {
     const ns = /^k8s\.([a-z0-9][a-z0-9-]*)\.[A-Z]/.exec(n.id)?.[1]
     return `${n.type} ${ns && ns !== 'default' ? `${ns}/` : ''}${n.name}`
   }
+  if (n.format === 'github-actions') return ghaLabel(n)
   const kind = n.id.replace(/^.*\//, '').split('.')[0]
   return kind === 'host' ? 'host' : `${kind} ${n.name}`
 }
+
+/** GitHub Actions: `secrets.X`, `workflow ci.yml`, `ci.yml › build` */
+function ghaLabel(n: InfraNode): string {
+  const file = n.file.split('/').pop() ?? n.file
+  if (n.id.startsWith('gha.secret.')) return `secrets.${n.name}`
+  if (n.id.startsWith('gha.var.')) return `vars.${n.name}`
+  if (n.id.startsWith('gha.uses.')) return n.id.slice('gha.uses.'.length)
+  if (n.id.endsWith('#workflow')) return `workflow ${file}`
+  if (n.id.endsWith('#action')) return `action ${n.file.replace(/\/action\.ya?ml$/i, '')}`
+  return `${file} › ${n.pillLabel ? `${n.pillLabel} ` : ''}${n.name}`
+}
+
+/** a Terraform / OpenTofu module (other formats reuse kind `module` for their own boxes) */
+export const isTfModule = (n: InfraNode) => n.kind === 'module' && isTerraformFamily(n.format)
 
 const SECRET_KEY = /(pass(word)?|secret|token|api[_-]?key|private[_-]?key|credential|auth)/i
 export const looksSecret = (key: string) => SECRET_KEY.test(key)
