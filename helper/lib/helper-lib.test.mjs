@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { checkComposeConfig, noPortsOverride, publishingServices } from './compose.mjs'
-import { checkPath, InputError, validateFiles, withPlaceholders } from './files.mjs'
+import { checkPath, DIR_MODE, fileMode, InputError, validateFiles, withPlaceholders } from './files.mjs'
 import { createAggregator, parseK6Line, parseMem, parseStats, percentile, serviceOf } from './metrics.mjs'
 import { k6Script, targetRateAt, validatePlan } from './plan.mjs'
 import { gate, hasValidToken, isAllowedOrigin, isLoopbackHost, normalizeOrigin } from './security.mjs'
@@ -190,5 +190,17 @@ describe('origin / host / token checks', () => {
     expect(gate({ ...req, origin: undefined }, opts)).toMatchObject({ ok: true, cors: {} })
     const pre = gate({ method: 'OPTIONS', host: 'localhost:7337', origin: 'https://app.example', privateNetwork: true }, opts)
     expect(pre).toMatchObject({ ok: true, preflight: true, cors: { 'Access-Control-Allow-Private-Network': 'true' } })
+  })
+})
+
+describe('file modes in the run directory', () => {
+  it('build files are readable by a non-root container user; .env stays private', () => {
+    // regression: 0600/0700 made `USER node` images fail with "Cannot find module /app/dist/index.js"
+    expect(fileMode('api/dist/index.js')).toBe(0o644)
+    expect(fileMode('compose.yaml')).toBe(0o644)
+    expect(fileMode('proxy/default.conf')).toBe(0o644)
+    expect(fileMode('.env')).toBe(0o600)
+    expect(fileMode('api/.env.production')).toBe(0o600)
+    expect(DIR_MODE).toBe(0o755)
   })
 })

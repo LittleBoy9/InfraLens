@@ -16,6 +16,16 @@ export const LIMITS = {
 export class InputError extends Error {}
 
 const SEGMENT = /^[A-Za-z0-9._-]+$/
+/**
+ * Permissions for files written into a run directory. The run directory itself is created
+ * private (mkdtemp → 0700), so nothing below it is reachable by other local users. Inside it,
+ * build contexts must be world-readable: `COPY` keeps file modes, and the starter images switch
+ * to a non-root USER (`node`) that otherwise can't read its own code (`Cannot find module`).
+ * `.env` files hold generated passwords and are only read by the Docker CLI, so they stay 0600.
+ */
+export const DIR_MODE = 0o755
+export const fileMode = (path) => (/(^|\/)\.env(\.[\w.-]+)?$/.test(path) ? 0o600 : 0o644)
+
 export const COMPOSE_NAMES = ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml']
 
 /** a relative path inside the run directory: no absolute paths, no `..`, no odd characters */
