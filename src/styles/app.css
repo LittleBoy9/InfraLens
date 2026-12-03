@@ -564,6 +564,18 @@
 .attr-v.expr {
   color: var(--accent);
 }
+/* evaluated value under an expression: "→ t3.micro" */
+.attr-eval {
+  display: block;
+  color: var(--text);
+}
+.attr-eval > span {
+  color: var(--text-3);
+}
+.attr-eval.unknown {
+  color: var(--text-3);
+  font-style: italic;
+}
 .code {
   margin: 0;
   background: var(--bg);

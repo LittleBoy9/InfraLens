@@ -81,6 +81,18 @@ export interface InfraNode {
   /** value looks like a secret: mask it in the UI */
   secret?: boolean
 
+  // ---- Terraform expression evaluation (HCL only)
+  /** one instance of a count / for_each block: the block's address (`aws_subnet.public`) */
+  instanceOf?: string
+  /** that instance's key in address syntax: `[0]` / `["a"]` */
+  instanceKey?: string
+  /** known number of instances of a block that is drawn once (too many to draw, or none) */
+  instances?: number
+  /** evaluated value per attribute name, shown next to the expression ("(known after apply)" etc.) */
+  evaluated?: Record<string, string>
+  /** a variable's evaluated value when `value` is an expression (module argument) */
+  resolved?: string
+
   // ---- presentation overrides (all optional)
   /** e.g. "Service", "Build stage", "Base image" (defaults per kind) */
   kindLabel?: string

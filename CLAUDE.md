@@ -239,7 +239,9 @@ and each edge placed in its lowest common ancestor container (done in
 
 ## Known limitations / roadmap
 
-- Expressions aren't evaluated (`count = var.n` → "×N"); `.tf.json` unsupported.
+- Terraform expressions are evaluated best-effort (`src/core/hcl/`, see `src/core/CLAUDE.md`):
+  known `count` / `for_each` expand into instances; values only known after apply stay
+  unknown ("×N"). `.tf.json` unsupported.
 - CloudFormation: intrinsic functions aren't evaluated (`Fn::If` links both
   branches), `Fn::ForEach` isn't expanded, remote nested-stack templates aren't
   fetched. Remote Compose includes (git / OCI / URL) are never fetched:

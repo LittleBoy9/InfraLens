@@ -90,15 +90,34 @@ Every format becomes the same graph of `InfraNode`s:
 
 All return `AdapterResult { nodes, errors, unresolved, providers?, rootDir?, rootCandidates? }`.
 
-- `terraform.ts` — uses `parser/hcl.ts` (structural, tolerant, line-accurate;
-  never evaluates expressions). `scanRefs` finds traversals in code with string
-  literals blanked by `codeOnly`. Local modules (`source = "./..."` present in the
-  upload) are expanded with an id prefix; module call arguments feed the child's
-  `var.*`; `module.m.out` resolves to `module.m.output.out`. `override.tf` /
-  `*_override.tf` merge into the matching block (`mergeOverrides`: attributes by
-  name, nested block types wholesale). `provider = x.alias` resolves after all
-  files are read. Root module =
-  shallowest dir not used as a module (user can switch when several).
+- `terraform.ts` — uses `parser/hcl.ts` (structural, tolerant, line-accurate).
+  `scanRefs` finds traversals in code with string literals blanked by `codeOnly`
+  (position-preserving, so `index` = the raw `[…]` after a block address). Local
+  modules (`source = "./..."` present in the upload) are expanded with an id prefix;
+  module call arguments feed the child's `var.*`; `module.m.out` resolves to
+  `module.m.output.out`. `override.tf` / `*_override.tf` merge into the matching block
+  (`mergeOverrides`: attributes by name, nested block types wholesale). `provider =
+  x.alias` resolves after all files are read. Root module = shallowest dir not used
+  as a module (user can switch when several).
+  **Evaluation** (`terraformEval.ts`, evaluator in `hcl/`): one `ModEnv` per module
+  instance resolves `var.*` (root: `.tfvars` > default; child: the module argument,
+  evaluated in the caller with its count/each), `local.*` (lazy, cached, cycles →
+  not evaluated + a note on every local in the cycle), `module.x.out` (child outputs),
+  `count.index`, `each.*`, `path.*`, `terraform.workspace` = "default"; resources and
+  data sources are "known after apply". Known `count` / `for_each` → one node per
+  instance: id/name get the key (`aws_subnet.public[0]`, `module.net["a"]`), plus
+  `instanceOf` (block address) / `instanceKey`; no `count`/`forEach` on instances.
+  Unknown → one block with `count`/`forEach` as before ("×N"). More than
+  `MAX_INSTANCES` (50) or none → one block with `instances` + a note; none is
+  `creatable: false`. Expanded modules: one box per instance, child prefix
+  `module.net["a"].`. Refs: `x[<index>]` evaluated in the referencing copy's context
+  (`count.index`, `each.key`) picks that copy; `x`, `x[*]`, `for … in x`, an unknown
+  index → every copy (`instancesOf`). `evaluated` (attr → shown text) is set for
+  non-literal attributes that evaluate (sensitive vars → "(sensitive)", secret-looking
+  names → "(hidden)", unevaluable ones like `file()` are omitted); `resolved` = a
+  variable's value when it comes from an expression. `foldBody` sets
+  `HclAttribute.constValue` (const mode: root vars, count/each, workspace, resources
+  unknown) on copies of the block's attributes for the checks.
 - `compose.ts` — `yaml` `parseDocument` + `LineCounter` for line numbers;
   override files merge onto base. `${VAR}` / `${VAR:-x}` / `${VAR:?msg}` →
   `env.*` nodes valued from the file named exactly `.env` in the compose file's
@@ -347,9 +366,13 @@ plus `issuesByNode` / `countBySeverity` for the UI.
   in `terraform.ts`, `compose.ts`, `dockerfile.ts`, `kubernetes.ts`, `cloudformation.ts`, `githubActions.ts`; a `Hit` may override any text
   or the severity (e.g. port 22 = high, 8080 = medium). `runChecks` skips rules
   whose format isn't present and swallows a rule's exception.
-- **Only literal values fire.** Expressions/references (`var.x`, `${VAR}`, `$ARG`)
-  are never evaluated, so never flagged. Terraform rules read node
-  `attributes`/`blocks`; Compose, Dockerfile and Kubernetes rules re-read
+- **Only values the code fixes fire.** Deploy-time inputs (`var.x`, `${VAR}`, `$ARG`)
+  are never flagged. Terraform rules read node `attributes`/`blocks` through
+  `val(a)` = `a.constValue ?? a.expr`: literals, plus expressions folded from locals /
+  functions of literals / child-module arguments (never root variables: `-var` /
+  `TF_VAR_` can override a default or .tfvars). Hard-coded secret rules stay literal-only.
+  Findings on copies of one count / for_each block are reported once, on the first copy
+  (`runChecks` dedupes by `instanceOf`). Compose, Dockerfile and Kubernetes rules re-read
   `project.files` (adapter attributes are masked/truncated) and map back to the
   adapter's ids. Kubernetes: `k8sObjects` (per document, `kind: List` items,
   Helm templates and `renderInputs` skipped, rendered files read) and pod-spec helpers per workload kind; a container's
@@ -369,6 +392,19 @@ plus `issuesByNode` / `countBySeverity` for the UI.
 - Adding a rule: add a row + check, positive AND negative tests in
   `checks.test.ts` (Kubernetes: `kubernetes.test.ts`). The expected findings on
   the samples are pinned there; a new hit on a sample must be genuinely warranted.
+
+## HCL expressions (`hcl/`)
+
+`expr.ts` parses one expression (templates with `${}` / `%{ if }` / `%{ for }` and
+strip markers, heredocs, for expressions, splats, operators, calls with `...`);
+nesting deeper than 120 is a syntax error. `eval.ts` `evaluate(src, scope)` never
+throws: syntax/type errors, missing keys, unknown functions → `OPAQUE`; a step budget
+(200k), nested-evaluation cap and `LIMITS` (10k elements, 1 MB strings) stop runaway
+input. Values (`value.ts`): JSON-like, maps are null-prototype; `Unknown` has three
+kinds (`apply` "known after apply", `sensitive`, `opaque` "not evaluated"), the
+strongest wins when combined. `functions.ts` = the supported built-ins (pure; regex
+`replace`, `file`, `templatefile`, time/uuid, provider functions are unknown).
+Tests: `hcl/eval.test.ts`; adapter expansion in `adapters/terraform.test.ts`.
 
 ## Tests
 

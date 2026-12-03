@@ -20,13 +20,36 @@ describe('Terraform', () => {
     expect(aws.formats).toEqual(['terraform'])
     expect(aws.errors).toEqual([])
     expect(aws.unresolved).toEqual([])
-    expect(aws.nodes.size).toBe(45)
+    // 45 before expansion: the four `count = 2` blocks (public/private subnets, their route table associations) are two instances each
+    expect(aws.nodes.size).toBe(49)
   })
 
   it('resolves resource, var, local and data references', () => {
-    expect(deps(aws, 'aws_subnet.public')).toEqual(expect.arrayContaining(['aws_vpc.main', 'var.vpc_cidr', 'local.azs']))
+    expect(deps(aws, 'aws_subnet.public[0]')).toEqual(expect.arrayContaining(['aws_vpc.main', 'var.vpc_cidr', 'local.azs']))
     expect(deps(aws, 'local.azs')).toContain('data.aws_availability_zones.available')
     expect(aws.nodes.get('aws_nat_gateway.nat')?.deps.find((d) => d.target === 'aws_internet_gateway.igw')?.explicit).toBe(true)
+  })
+
+  it('expands count into instances and keeps instance-level edges', () => {
+    expect(aws.nodes.has('aws_subnet.public')).toBe(false)
+    expect(aws.nodes.get('aws_subnet.private[1]')?.instanceOf).toBe('aws_subnet.private')
+    expect(aws.nodes.get('aws_subnet.private[1]')?.instanceKey).toBe('[1]')
+    // subnet_id = aws_subnet.private[count.index].id → only the matching copy
+    expect(deps(aws, 'aws_route_table_association.private[1]')).toContain('aws_subnet.private[1]')
+    expect(deps(aws, 'aws_route_table_association.private[1]')).not.toContain('aws_subnet.private[0]')
+    // aws_subnet.public[0] → that copy; aws_subnet.public[*] → every copy
+    expect(deps(aws, 'aws_nat_gateway.nat')).toContain('aws_subnet.public[0]')
+    expect(deps(aws, 'aws_nat_gateway.nat')).not.toContain('aws_subnet.public[1]')
+    expect(deps(aws, 'aws_lb.web')).toEqual(expect.arrayContaining(['aws_subnet.public[0]', 'aws_subnet.public[1]']))
+  })
+
+  it('shows evaluated values next to expressions', () => {
+    expect(aws.nodes.get('aws_subnet.private[1]')?.evaluated?.cidr_block).toBe('10.0.11.0/24')
+    expect(aws.nodes.get('aws_subnet.private[1]')?.evaluated?.availability_zone).toBe('(known after apply)') // from a data source
+    expect(aws.nodes.get('aws_launch_template.web')?.evaluated?.instance_type).toBe('t3.medium') // terraform.tfvars wins over the default
+    expect(aws.nodes.get('local.name')?.evaluated?.name).toBe('shop-prod')
+    expect(aws.nodes.get('aws_db_instance.main')?.evaluated?.password).toBe('(sensitive)')
+    expect(aws.nodes.get('aws_vpc.main')?.evaluated?.cidr_block).toBe('10.0.0.0/16')
   })
 
   it('orders the apply in dependency waves', () => {
@@ -48,6 +71,17 @@ describe('Terraform', () => {
     expect(deps(gcp, 'module.storage.var.name')).toContain('var.project_id')
     expect(deps(gcp, 'google_pubsub_subscription.archiver')).toContain('module.storage.output.bucket_name')
     expect(gcp.waves.length).toBe(4)
+  })
+
+  it('expands for_each over a known set (GCP sample)', () => {
+    const gcp = buildProject(gcpSample)
+    const apis = ['pubsub.googleapis.com', 'run.googleapis.com', 'sqladmin.googleapis.com'].map((k) => `google_project_service.apis["${k}"]`)
+    // 20 before expansion: the API service block is one instance per for_each key
+    expect(gcp.nodes.size).toBe(22)
+    for (const id of apis) expect(gcp.nodes.has(id)).toBe(true)
+    expect(gcp.nodes.get(apis[1])?.evaluated?.service).toBe('run.googleapis.com')
+    expect(deps(gcp, 'google_pubsub_topic.events')).toEqual(expect.arrayContaining(apis))
+    expect(gcp.nodes.get('module.storage.var.location')?.resolved).toBe('europe-west1')
   })
 
   it('handles the Azure sample', () => {
@@ -253,17 +287,20 @@ describe('views and layout', () => {
 
   it('Easy view nests resources and hides glue', () => {
     const v = computeView(aws, 'easy')
-    expect(v.nodes.length).toBe(27)
+    expect(v.nodes.length).toBe(29)
     const byId = new Map(v.nodes.map((n) => [n.id, n]))
     expect(byId.get('aws_vpc.main')?.isContainer).toBe(true)
-    expect(byId.get('aws_subnet.public')?.parent).toBe('aws_vpc.main')
+    expect(byId.get('aws_subnet.public[0]')?.parent).toBe('aws_vpc.main')
+    expect(byId.get('aws_subnet.public[1]')?.parent).toBe('aws_vpc.main')
+    // the NAT gateway uses one public subnet copy, so it sits inside it
+    expect(byId.get('aws_nat_gateway.nat')?.parent).toBe('aws_subnet.public[0]')
     expect(byId.has('aws_route_table_association.public')).toBe(false)
   })
 
   it('Detailed view shows everything', () => {
     const v = computeView(aws, 'detailed')
-    expect(v.nodes.length).toBe(45)
-    expect(v.edges.length).toBe(76)
+    expect(v.nodes.length).toBe(49)
+    expect(v.edges.length).toBe(89)
   })
 
   it('lays out every visible node', async () => {
