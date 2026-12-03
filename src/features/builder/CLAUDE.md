@@ -1,9 +1,16 @@
-# src/features/builder — drag-and-drop Compose builder
+# src/features/builder — drag-and-drop builder (Docker Compose | Terraform for AWS)
 
 ## Files
 
 | File | Role |
 |---|---|
+| `targets.ts` | **target abstraction**: `TARGETS.compose` / `TARGETS.aws` (palette + groups, `newService`, `generate`, `validate`, `starter`, `prepare`, storage key, wording, `loadTest`), `targetOf(design)`, `migrateStored` |
+| `aws/templates.ts` | AWS palette: `AwsTemplate` (`kind`, `group`, inspector `fields`, `defaults`, `connects` sentence) |
+| `aws/model.ts` | `Graph` (out/in/subnets/vpcOf/hasSg/role/kmsOf), `prop/str/num/flag`, `tfName`, **`linkEffect(a, b)`** (what a connection becomes, or null), `envPlan`, `metricOf`, card summary, `newAwsService`, `awsStarterDesign` |
+| `aws/generate.ts` | `generateAws(design)` → versions.tf, variables.tf, network/security/compute/loadbalancer/storage/messaging/edge/monitoring.tf (only non-empty ones), outputs.tf, terraform.tfvars.example, .gitignore, Lambda starter sources; `owners` (address → component id) |
+| `aws/hcl.ts` | tiny HCL writer (`block`, `obj`, `list`, `call`, `q`): `terraform fmt` alignment, `${`/`%{` escaped in strings |
+| `aws/validate.ts` | `validateAws` (network, placement, IAM, ports, wrong-way / meaningless links) + read-back through `buildProject` + `runChecks` (high/medium findings → warnings on the owning component) |
+| `aws/AwsPanels.tsx` | `AwsInspector` (component fields from the template, env, connection effects; link; project) |
 | `templates.ts` | palette components: image, ports, env, secrets, volume, healthcheck, role, `perf` defaults, `connect` (env var a caller gets), starter Dockerfiles |
 | `design.ts` | `Design { name, services, links, secrets }`, `newService`, `linkEnv`, `nginxConf`, **`generate()`** → files, `ensureSecrets`, `starterDesign()` |
 | `validate.ts` | `validate(design, generated)` → `Issue[]` (error / warning / info, with `fix` text and `serviceId`/`linkId`) |
@@ -22,10 +29,39 @@
 `.tsx` files export components only (oxlint `only-export-components`); shared
 values go in a `.ts` file.
 
-Design persists to `localStorage['infralens-builder-v1']` (debounced 400 ms).
+Each target keeps its own design: Compose in `localStorage['infralens-builder-v1']`
+(unchanged key), Terraform in `'infralens-builder-aws-v1'`, the last target in
+`'infralens-builder-target'` (debounced 400 ms; the top-bar switch saves the current
+design at once and loads the other). `Design.target` is `undefined` for Compose — designs
+and `#v1:b=` links made before targets have none, so keep it optional and never write
+`'compose'`. `migrateStored` drops components that don't belong to the target.
 A design opened from a share link (`fromLink` prop) is *not* persisted: edits go
 to App via `onLinkEdit` (so Simulate up → back keeps them) until the user clicks
 **Keep**, which clears the hash and starts saving (replacing the stored design).
+The target switch is disabled while a link design is unkept.
+
+## Terraform (AWS) target
+
+- Components share the Compose `Service` shape (canvas, undo, share links reuse it);
+  their settings live in `Service.props` (keys from the template `fields`), the
+  Compose-only fields stay inert. `env` is used by Fargate / Lambda. Links keep
+  `waitHealthy: false, calls: 1` (unused).
+- A link `a → b` means *a uses / sits in b* (api → db, api → private subnet,
+  subnet → VPC, private subnet → NAT, NAT → public subnet, ALB → app, queue → Lambda
+  = trigger, topic → queue/Lambda = subscription, alarm → watched resource / SNS).
+  `linkEffect` is the single source of what a pair means (inspector text and the
+  "does nothing / points the wrong way" checks); generate implements the same pairs.
+- Generated security: one SG per ALB/app/database; ingress rules only per connection
+  (`referenced_security_group_id`), ALB egress only to its targets, the only world-open
+  ingress is 80/443 on ALBs. IAM: per role, a `aws_iam_policy_document` of statements
+  from what its users connect to (no `*`), plus KMS decrypt for data encrypted with a
+  customer key. Fargate gets DB passwords / secrets via `secrets` (execution role);
+  Lambda/EC2 get the ARN + read permission. RDS uses `manage_master_user_password`;
+  Secrets Manager values come from `random_password`. Never write a literal secret.
+- Generated code must read back through the viewer with no errors, no unresolved
+  references and no high findings (pinned for the starter and an every-component
+  design in `aws/aws.test.ts`, with the starter's node counts).
+- No load test for this target: the Load tab explains why (no honest model).
 
 ## Semantics
 
