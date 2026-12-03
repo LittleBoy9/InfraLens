@@ -6,8 +6,8 @@
 import {
   EvalError,
   LIMITS,
+  OPAQUE,
   SENSITIVE,
-  UNKNOWN,
   checkList,
   cmpStr,
   deepEqual,
@@ -420,7 +420,7 @@ const F: Record<string, Fn> = {
     fn: ([s, sub, rep]) => {
       const needle = toStr(sub)
       // /regex/ replacement uses RE2 syntax in Terraform; not evaluated here
-      if (needle.length > 1 && needle.startsWith('/') && needle.endsWith('/')) return UNKNOWN
+      if (needle.length > 1 && needle.startsWith('/') && needle.endsWith('/')) return OPAQUE
       if (!needle) return toStr(s)
       return toStr(s).split(needle).join(toStr(rep))
     },
@@ -562,7 +562,7 @@ const F: Record<string, Fn> = {
   anytrue: { min: 1, max: 1, fn: ([l]) => known(list(l, 'anytrue() list')).some((x) => toBool(x)) },
   sensitive: { min: 1, max: 1, unknownOk: true, fn: () => SENSITIVE },
   // the real value of a sensitive input is never available here
-  nonsensitive: { min: 1, max: 1, unknownOk: true, fn: ([v]) => (isUnknown(v) ? UNKNOWN : v) },
+  nonsensitive: { min: 1, max: 1, unknownOk: true, fn: ([v]) => (isUnknown(v) ? (v.sensitive ? OPAQUE : v) : v) },
 }
 
 /** wrap every function: a collection with an unknown element that must be read → unknown result */

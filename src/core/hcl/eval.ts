@@ -7,13 +7,14 @@
  *
  * Names are resolved through an `EvalScope` supplied by the caller (the Terraform
  * adapter): `ref("var", "region")`, `ref("count", "index")`, `ref("aws_vpc", "main")` …
- * `undefined` means "no such name" and evaluates to unknown.
+ * `undefined` means "no such name" and evaluates to OPAQUE (not evaluated); a scope
+ * returns UNKNOWN for things only known after apply (resources, data sources).
  */
 import { parseExpr, type Expr, type TmplPart, type TraversalOp } from './expr'
 import { FUNCTIONS } from './functions'
 import {
   EvalError,
-  UNKNOWN,
+  OPAQUE,
   checkList,
   checkStr,
   deepEqual,
@@ -27,6 +28,7 @@ import {
   toStr,
   typeName,
   unknownOf,
+  type Unknown,
   type Value,
 } from './value'
 
@@ -77,14 +79,14 @@ export function evaluate(src: string | Expr, scope: EvalScope): Value {
 }
 
 export function evaluateDetailed(src: string | Expr, scope: EvalScope): EvalResult {
-  if (nested >= MAX_NESTED_EVALS) return { value: UNKNOWN, error: 'references nested too deeply' }
+  if (nested >= MAX_NESTED_EVALS) return { value: OPAQUE, error: 'references nested too deeply' }
   nested++
   try {
     const e = typeof src === 'string' ? parsed(src) : src
     return { value: ev(e, { scope, steps: 0 }, undefined) }
   } catch (err) {
     // RangeError = stack overflow: treat like any other failure
-    return { value: UNKNOWN, error: err instanceof Error ? err.message : String(err) }
+    return { value: OPAQUE, error: err instanceof Error ? err.message : String(err) }
   } finally {
     nested--
   }
@@ -105,7 +107,7 @@ function lookup(name: string, st: State, b: Bindings | undefined, attr?: string)
     return attr === undefined ? v : getAttr(v, attr)
   }
   const v = st.scope.ref(name, attr)
-  return v === undefined ? UNKNOWN : v
+  return v === undefined ? OPAQUE : v
 }
 
 function getAttr(v: Value, name: string): Value {
@@ -289,24 +291,26 @@ function forExpr(e: Extract<Expr, { t: 'for' }>, st: State, b: Bindings | undefi
 
 function renderTemplate(parts: TmplPart[], st: State, b: Bindings | undefined): Value {
   let out = ''
-  let unknown: Value | undefined
+  // keep going after an unknown part so the strongest kind wins (sensitive > apply > opaque)
+  let unknown: Unknown | undefined
+  const mark = (u: Value) => (unknown = unknown === undefined ? unknownOf(u) : unknownOf(unknown, u))
   const walk = (ps: TmplPart[], bb: Bindings | undefined) => {
     for (const p of ps) {
-      if (unknown) return
+      if (unknown?.sensitive) return
       if (typeof p === 'string') out += p
       else if (p.t === 'interp') {
         const v = ev(p.e, st, bb)
-        if (findUnknown(v)) unknown = unknownOf(v)
-        else out += toStr(v, 'interpolated value')
+        if (findUnknown(v)) mark(v)
+        else if (unknown === undefined) out += toStr(v, 'interpolated value')
       } else if (p.t === 'if') {
         const c = ev(p.c, st, bb)
-        if (isUnknown(c)) unknown = c
+        if (isUnknown(c)) mark(c)
         else walk(toBool(c, 'template condition') ? p.then : p.else, bb)
       } else {
         const coll = ev(p.coll, st, bb)
         if (isUnknown(coll)) {
-          unknown = coll
-          return
+          mark(coll)
+          continue
         }
         for (const [k, v] of entries(coll)) {
           const inner: Bindings = new Map(bb)
@@ -352,7 +356,7 @@ function call(e: Extract<Expr, { t: 'call' }>, st: State, b: Bindings | undefine
     args = [...args.slice(0, -1), ...last]
   }
   // unknown function (provider functions, file(), timestamp() …): unknown, never an error
-  if (!Object.hasOwn(FUNCTIONS, e.name)) return UNKNOWN
+  if (!Object.hasOwn(FUNCTIONS, e.name)) return OPAQUE
   const f = FUNCTIONS[e.name]
   if (args.length < f.min || (f.max !== undefined && args.length > f.max)) throw new EvalError(`${e.name}() takes ${f.max === f.min ? f.min : `${f.min}…${f.max ?? 'n'}`} arguments, got ${args.length}`)
   // a function only sees fully-known top-level arguments unless it handles unknowns itself

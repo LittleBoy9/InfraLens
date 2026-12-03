@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { evaluate, evaluateDetailed, type EvalScope } from './eval'
 import { parseExpr } from './expr'
-import { SENSITIVE, UNKNOWN, Unknown, hclLiteral, instanceKey, isKnown, mkMap, showValue, type Value } from './value'
+import { OPAQUE, SENSITIVE, UNKNOWN, Unknown, hclLiteral, instanceKey, isKnown, mkMap, showValue, type Value } from './value'
 
 const vars: Record<string, Value> = {
   region: 'eu-west-1',
@@ -137,9 +137,9 @@ describe('names', () => {
     expect(ev('terraform.workspace', extra)).toBe('default')
   })
 
-  it('unknown names, resources and data sources are unknown', () => {
-    expect(ev('var.missing')).toBe(UNKNOWN)
-    expect(ev('nope.x')).toBe(UNKNOWN)
+  it('unknown names are not evaluated; resources and data sources are known after apply', () => {
+    expect(ev('var.missing')).toBe(OPAQUE)
+    expect(ev('nope.x')).toBe(OPAQUE)
     expect(ev('aws_instance.web.id')).toBe(UNKNOWN)
     expect(ev('data.aws_ami.x.id')).toBe(UNKNOWN)
   })
@@ -160,6 +160,13 @@ describe('unknown and sensitive propagation', () => {
     expect(ev('length([aws_instance.x.id, "b"])')).toBe(2)
     expect(ev('["a", aws_instance.x.id][0]')).toBe('a')
     expect(showValue(v)).toBe('[(known after apply), "b"]')
+  })
+
+  it('the strongest unknown wins: sensitive > after apply > not evaluated', () => {
+    expect(ev('"${file("x")}-${aws_instance.x.id}"')).toBe(UNKNOWN)
+    expect(ev('"${file("x")}-${var.secret}"')).toBe(SENSITIVE)
+    expect(ev('upper(file("x"))')).toBe(OPAQUE)
+    expect(ev('nonsensitive(var.secret)')).toBe(OPAQUE)
   })
 
   it('sensitive wins and is never shown', () => {
@@ -263,7 +270,7 @@ describe('guards', () => {
   it('syntax errors give unknown with a reason', () => {
     for (const src of ['1 +', '"unterminated', '[1, 2', 'f(', '{ a = }', '%{ if x }']) {
       const r = evaluateDetailed(src, scope())
-      expect(r.value, src).toBe(UNKNOWN)
+      expect(r.value, src).toBe(OPAQUE)
       expect(r.error, src).toBeTruthy()
     }
     expect(() => parseExpr('"%{ if true }x"')).toThrow(/endif/)
@@ -271,22 +278,22 @@ describe('guards', () => {
 
   it('deep nesting is rejected instead of overflowing the stack', () => {
     const deep = '['.repeat(5000) + ']'.repeat(5000)
-    expect(evaluateDetailed(deep, scope()).value).toBe(UNKNOWN)
+    expect(evaluateDetailed(deep, scope()).value).toBe(OPAQUE)
     const deepParens = '('.repeat(3000) + '1' + ')'.repeat(3000)
-    expect(evaluate(deepParens, scope())).toBe(UNKNOWN)
+    expect(evaluate(deepParens, scope())).toBe(OPAQUE)
   })
 
   it('huge collections and runaway work stop at the limits', () => {
     expect(evaluateDetailed('range(1000000)', scope()).error).toMatch(/more than/)
     const r = evaluateDetailed('[for a in range(5000) : [for b in range(5000) : a * b]]', scope())
-    expect(r.value).toBe(UNKNOWN)
+    expect(r.value).toBe(OPAQUE)
     expect(r.error).toMatch(/too complex|too large/)
-    expect(evaluate('length(flatten([for a in range(200) : range(200)]))', scope())).toBe(UNKNOWN)
+    expect(evaluate('length(flatten([for a in range(200) : range(200)]))', scope())).toBe(OPAQUE)
   })
 
   it('self-referencing scopes do not hang (nested evaluation is capped)', () => {
     const loop: EvalScope = { ref: (root, attr) => (root === 'local' ? evaluate(`local.${attr}`, loop) : undefined) }
-    expect(evaluate('local.a', loop)).toBe(UNKNOWN)
+    expect(evaluate('local.a', loop)).toBe(OPAQUE)
   })
 })
 
@@ -295,6 +302,7 @@ describe('display helpers', () => {
     expect(showValue('plain')).toBe('plain')
     expect(showValue(['a', 1, true, null])).toBe('["a", 1, true, null]')
     expect(showValue(UNKNOWN)).toBe('(known after apply)')
+    expect(showValue([OPAQUE, SENSITIVE])).toBe('[(not evaluated), (sensitive)]')
     expect(showValue('x'.repeat(500), 20)).toHaveLength(20)
   })
 

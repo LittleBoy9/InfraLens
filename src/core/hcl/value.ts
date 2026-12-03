@@ -1,20 +1,30 @@
 /**
  * Values produced by the HCL evaluator. Lists, tuples and sets are arrays; maps and
- * objects are null-prototype records. `Unknown` stands for anything that is only known
- * during apply (resource attributes, data sources) or deliberately hidden (`sensitive`);
- * it propagates through every operation that needs the value.
+ * objects are null-prototype records. `Unknown` stands for a value we can't show; it
+ * propagates through every operation that needs the value. Three flavours:
+ * - `apply`: only known during apply (resource attributes, data sources) → UNKNOWN
+ * - `sensitive`: exists but must never be shown (sensitive variables / outputs) → SENSITIVE
+ * - `opaque`: not evaluated here (unset variable, file(), an error …) → OPAQUE
+ * When several meet, sensitive wins, then apply.
  */
 
+export type UnknownKind = 'apply' | 'sensitive' | 'opaque'
+
 export class Unknown {
-  readonly sensitive: boolean
-  constructor(sensitive: boolean) {
-    this.sensitive = sensitive
+  readonly kind: UnknownKind
+  constructor(kind: UnknownKind) {
+    this.kind = kind
+  }
+  get sensitive() {
+    return this.kind === 'sensitive'
   }
 }
 
-export const UNKNOWN = new Unknown(false)
+export const UNKNOWN = new Unknown('apply')
 /** a value that exists but must never be shown (sensitive variables / outputs) */
-export const SENSITIVE = new Unknown(true)
+export const SENSITIVE = new Unknown('sensitive')
+/** a value this evaluator can't produce (unset input, unsupported function, an error) */
+export const OPAQUE = new Unknown('opaque')
 
 export type VMap = { [k: string]: Value }
 export type Value = null | boolean | number | string | Value[] | VMap | Unknown
@@ -41,17 +51,19 @@ export const sortedKeys = (m: VMap) => Object.keys(m).sort(cmpStr)
 /** byte-wise string order like Go (not locale order) */
 export const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
-/** the first unknown nested anywhere in `vals` (sensitive wins), else undefined */
+const RANK: Record<UnknownKind, number> = { sensitive: 2, apply: 1, opaque: 0 }
+
+/** the strongest unknown nested anywhere in `vals` (sensitive > apply > opaque), else undefined */
 export function findUnknown(...vals: Value[]): Unknown | undefined {
   let found: Unknown | undefined
   const stack = [...vals]
   let guard = 0
   while (stack.length) {
-    if (++guard > 200_000) return UNKNOWN
+    if (++guard > 200_000) return found ?? OPAQUE
     const v = stack.pop()!
     if (v instanceof Unknown) {
       if (v.sensitive) return v
-      found = v
+      if (!found || RANK[v.kind] > RANK[found.kind]) found = v
     } else if (Array.isArray(v)) stack.push(...v)
     else if (isMap(v)) for (const k in v) stack.push(v[k])
   }
@@ -61,8 +73,8 @@ export function findUnknown(...vals: Value[]): Unknown | undefined {
 /** whole value known (no unknown anywhere inside) */
 export const isKnown = (v: Value) => !findUnknown(v)
 
-/** unknown result of an operation on `vals`: sensitive if any of them is */
-export const unknownOf = (...vals: Value[]): Unknown => (findUnknown(...vals)?.sensitive ? SENSITIVE : UNKNOWN)
+/** unknown result of an operation on `vals`: the strongest unknown among them */
+export const unknownOf = (...vals: Value[]): Unknown => findUnknown(...vals) ?? OPAQUE
 
 export function typeName(v: Value): string {
   if (v === null) return 'null'
@@ -119,6 +131,8 @@ export function checkStr(s: string) {
 
 const quote = (s: string) => JSON.stringify(s)
 
+export const UNKNOWN_TEXT: Record<UnknownKind, string> = { apply: '(known after apply)', sensitive: '(sensitive)', opaque: '(not evaluated)' }
+
 /**
  * Short readable text for the UI: strings unquoted at the top level, collections in HCL
  * syntax, unknowns as "(known after apply)" / "(sensitive)".
@@ -128,7 +142,7 @@ export function showValue(v: Value, max = 160): string {
   const stop = () => out.length > max
   const walk = (x: Value, top: boolean) => {
     if (stop()) return
-    if (x instanceof Unknown) out += x.sensitive ? '(sensitive)' : '(known after apply)'
+    if (x instanceof Unknown) out += UNKNOWN_TEXT[x.kind]
     else if (x === null) out += 'null'
     else if (typeof x === 'string') out += top ? x : quote(x)
     else if (typeof x === 'number') out += numStr(x)
