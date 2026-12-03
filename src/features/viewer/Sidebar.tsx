@@ -138,7 +138,7 @@ export function Sidebar({ project, query, onQuery, onSubmitSearch, selected, onP
                         >
                           <Icon name={n.icon} size={13} style={{ color: kindColor(n) }} />
                           <span className="inv-name">{n.kind === 'resource' || n.kind === 'data' ? n.name : n.name}</span>
-                          <span className="inv-type">{n.format === 'dockerfile' ? n.file : n.kind === 'resource' || n.kind === 'data' ? n.friendly : n.modulePath.length ? n.modulePath[n.modulePath.length - 1].replace('module.', '') : ''}</span>
+                          <span className="inv-type">{n.format === 'dockerfile' ? n.file : n.kind === 'resource' || n.kind === 'data' ? n.friendly : n.modulePath.length ? moduleName(n) : ''}</span>
                         </button>
                       ))}
                     </div>
@@ -166,4 +166,10 @@ export function Sidebar({ project, query, onQuery, onSubmitSearch, selected, onP
       </div>
     </aside>
   )
+}
+
+/** the enclosing module / nested stack, as shown next to a variable or output: `network`, `NetworkStack` */
+function moduleName(n: InfraNode) {
+  const m = n.modulePath[n.modulePath.length - 1]
+  return n.format === 'cloudformation' ? m.slice(m.lastIndexOf('.') + 1) : m.replace('module.', '')
 }
