@@ -13,7 +13,7 @@ import { looksSecret, type AdapterResult, type Dep, type InfraNode, type SourceF
 import type { Category } from '../model/catalog'
 import type { HclAttribute } from '../parser/hcl'
 import { asArray, asMap, dirOf, joinPath, mergeService, rebaseService } from './composeMerge'
-import { expectedPath, findProvided, isRemoteRef, KIND_TEXT, parseRemoteRef, REMOTE_INCLUDE_TYPE, type RemoteInclude, type RemoteRef } from './composeRemote'
+import { expectedPath, findProvided, isRemoteRef, KIND_TEXT, NO_DOWNLOAD_TEXT, parseRemoteRef, REMOTE_DIR, REMOTE_INCLUDE_TYPE, type RemoteInclude, type RemoteRef } from './composeRemote'
 
 interface Options {
   envFiles: SourceFile[]
@@ -227,13 +227,15 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
     seen.delete(f.path)
     for (const p of seen) referenced.add(p)
   }
-  const roots = sorted.filter((f) => !referenced.has(f.path))
+  // files provided for remote sources only count when something includes them (a provided repo folder may hold other stacks)
+  const isProvided = (f: SourceFile) => f.path.startsWith(`${REMOTE_DIR}/`)
+  const roots = sorted.filter((f) => !referenced.has(f.path) && !isProvided(f))
   const reached = new Set<string>()
   roots.forEach((f) => reach(f.path, reached))
   // files only reachable through an include cycle are still shown: promote one (a standard compose name first) to a project
   const standard = (f: SourceFile) => Number(!/^(docker-)?compose\.ya?ml$/i.test(f.path.split('/').pop() ?? ''))
   for (const f of [...sorted].sort((a, b) => standard(a) - standard(b)))
-    if (!reached.has(f.path)) {
+    if (!reached.has(f.path) && !isProvided(f)) {
       roots.push(f)
       reach(f.path, reached)
     }
@@ -293,7 +295,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       format: 'compose',
       kind: 'resource',
       type: REMOTE_INCLUDE_TYPE,
-      name: ref.label,
+      name: ref.name,
       file,
       line,
       endLine,
@@ -306,8 +308,8 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       blocks: [],
       deps: [],
       category: 'other',
-      friendly: `Remote ${via} · ${KIND_TEXT[ref.kind]} · not downloaded`,
-      description: `This ${via === 'include' ? 'include' : 'extends'} points at ${what} (${where}). docker compose would download it when the project starts. InfraLens doesn't download remote includes — that would send requests to third parties. Add the file and it will be used.`,
+      friendly: `Remote ${via} · ${ref.kind === 'git' || ref.kind === 'oci' ? ref.host : KIND_TEXT[ref.kind]} · not downloaded`,
+      description: `This ${via === 'include' ? 'include' : 'extends'} points at ${what} (${where}). docker compose would download it when the project starts. ${NO_DOWNLOAD_TEXT}`,
       icon: ref.kind === 'git' ? 'GitBranch' : ref.kind === 'oci' ? 'Package' : 'Globe',
       provider: 'docker',
       kindLabel: 'Remote include',
@@ -729,7 +731,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       if (!n.id.startsWith(`${P}service.`)) continue
       n.deps = n.deps.map((d) => {
         if (!d.target.startsWith(`${P}service.`) || nodes.has(d.target)) return d
-        n.notes = [...(n.notes ?? []), `"${d.target.slice(P.length + 8)}" is not defined in the files you have; it is probably defined by the remote include ${nodes.get(ph)!.name}.`]
+        n.notes = [...(n.notes ?? []), `"${d.target.slice(P.length + 8)}" is not defined in the files you have; it is probably defined by the remote include ${remotes.find((r) => r.nodeId === ph)?.ref.label ?? nodes.get(ph)!.name}.`]
         return { ...d, target: ph, via: `${d.via} ${d.target.slice(P.length + 8)}` }
       })
     }

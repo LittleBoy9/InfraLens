@@ -258,7 +258,7 @@ describe('Compose remote include: / extends.file (never downloaded)', () => {
     expect(p.errors).toEqual([])
     expect(p.unresolved).toEqual([])
     const ph = p.nodes.get(PH)
-    expect(ph).toMatchObject({ type: 'remote include', name: 'github.com/acme/shared @ v1.2.0 → db/compose.yaml', file: 'compose.yaml', line: 2, endLine: 2, icon: 'GitBranch', creatable: false, easy: true })
+    expect(ph).toMatchObject({ type: 'remote include', name: 'acme/shared @ v1.2.0', friendly: 'Remote include · github.com · not downloaded', file: 'compose.yaml', line: 2, endLine: 2, icon: 'GitBranch', creatable: false, easy: true })
     expect(ph?.description).toMatch(/InfraLens doesn't download remote includes — that would send requests to third parties\. Add the file and it will be used\./)
     expect(ph?.attributes.find((a) => a.name === 'expected at')?.expr).toBe(JSON.stringify(VIRTUAL))
     // `db` is defined by the remote file: the edge goes to the placeholder instead of disappearing
@@ -297,6 +297,11 @@ describe('Compose remote include: / extends.file (never downloaded)', () => {
     expect(deps(p, 'service.db')).toContain('.remote/github.com/acme/shared@v1.2.0/db/img/Dockerfile#image')
     // the provided files are not projects of their own (no `.remote/…` prefixed copies)
     expect(ids(p).filter((id) => id.includes('/') && !id.includes('#'))).toEqual([])
+  })
+
+  it('other compose files in a provided repository folder are not projects of their own', () => {
+    const p = build({ 'compose.yaml': ROOT, [VIRTUAL]: DB, '.remote/github.com/acme/shared@v1.2.0/web/compose.yaml': 'services:\n  web:\n    image: nginx\n' })
+    expect(ids(p)).toEqual(['network.default', 'service.api', 'service.db', 'volume.pgdata'])
   })
 
   it('auto-maps an uploaded folder named after the repository', () => {

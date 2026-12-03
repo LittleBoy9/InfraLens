@@ -21,6 +21,7 @@ describe('parseRemoteRef', () => {
     const r = ref('https://github.com/org/repo.git#v1.2.0:deploy/compose.yaml')
     expect(pick(r)).toEqual({ kind: 'git', host: 'github.com', repo: 'org/repo', ref: 'v1.2.0', path: 'deploy/compose.yaml', isDir: false, root: '.remote/github.com/org/repo@v1.2.0' })
     expect(r.label).toBe('github.com/org/repo @ v1.2.0 → deploy/compose.yaml')
+    expect(r.name).toBe('org/repo @ v1.2.0')
     expect(expectedPath(r)).toBe('.remote/github.com/org/repo@v1.2.0/deploy/compose.yaml')
   })
 
@@ -37,6 +38,7 @@ describe('parseRemoteRef', () => {
   it('OCI artifacts: tag, digest, default latest', () => {
     expect(pick(ref('oci://docker.io/acme/stack:1.4'))).toMatchObject({ kind: 'oci', host: 'docker.io', repo: 'acme/stack', ref: '1.4', isDir: true, root: '.remote/docker.io/acme/stack@1.4' })
     expect(ref('oci://docker.io/acme/stack:1.4').label).toBe('docker.io/acme/stack:1.4')
+    expect(ref('oci://docker.io/acme/stack:1.4').name).toBe('acme/stack:1.4')
     const d = ref('oci://ghcr.io/acme/stack@sha256:abc123')
     expect(pick(d)).toMatchObject({ host: 'ghcr.io', repo: 'acme/stack', ref: 'sha256:abc123', root: '.remote/ghcr.io/acme/stack@sha256_abc123' })
     expect(d.label).toBe('ghcr.io/acme/stack@sha256:abc123')
@@ -48,6 +50,7 @@ describe('parseRemoteRef', () => {
     const h = ref('https://example.com/stacks/monitoring/compose.yaml')
     expect(pick(h)).toEqual({ kind: 'http', host: 'example.com', repo: 'stacks/monitoring', ref: undefined, path: 'compose.yaml', isDir: false, root: '.remote/example.com/stacks/monitoring' })
     expect(h.label).toBe('example.com/stacks/monitoring/compose.yaml')
+    expect(h.name).toBe('monitoring/compose.yaml')
     expect(ref('https://raw.githubusercontent.com/org/repo/main/compose.yml').kind).toBe('http')
     expect(pick(ref('s3://bucket/stack/compose.yaml'))).toMatchObject({ kind: 'other', host: 's3/bucket', repo: 'stack', path: 'compose.yaml' })
   })

@@ -41,6 +41,8 @@ export interface RemoteRef {
   root: string
   /** short text for people: `github.com/org/repo @ v1 → compose.yaml` */
   label: string
+  /** shorter still, for a diagram card: `org/repo @ v1`, `acme/stack:1.4`, `monitoring/compose.yaml` */
+  name: string
 }
 
 /** one remote reference in the project and what it resolved to */
@@ -60,6 +62,9 @@ export interface RemoteInclude {
 export const REMOTE_DIR = '.remote'
 /** `InfraNode.type` of the placeholder card for a remote reference that has no file yet */
 export const REMOTE_INCLUDE_TYPE = 'remote include'
+
+/** the one-line explanation shown wherever a remote source is missing */
+export const NO_DOWNLOAD_TEXT = "InfraLens doesn't download remote includes — that would send requests to third parties. Add the file and it will be used."
 
 export const KIND_TEXT: Record<RemoteKind, string> = { git: 'Git repository', oci: 'OCI artifact', http: 'URL', other: 'Remote URL' }
 
@@ -171,7 +176,13 @@ export function parseRemoteRef(raw: string): RemoteRef | undefined {
       : kind === 'git'
         ? `${where}${ref ? ` @ ${ref}` : ''}${path ? ` → ${path}` : ''}`
         : [where, path].filter(Boolean).join('/')
-  return { raw: s, kind, host, repo, ref, path, isDir, root, label }
+  const name =
+    kind === 'oci'
+      ? label.slice(host.length + 1)
+      : kind === 'git'
+        ? `${repo || host}${ref ? ` @ ${ref}` : ''}`
+        : [repo.split('/').pop(), path].filter(Boolean).join('/') || host
+  return { raw: s, kind, host, repo, ref, path, isDir, root, label, name }
 }
 
 function decodeURIComponentSafe(s: string) {
