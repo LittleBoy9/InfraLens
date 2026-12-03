@@ -9,12 +9,13 @@ import { TERRAFORM_RULES } from './terraform'
 import { COMPOSE_RULES } from './compose'
 import { DOCKERFILE_RULES } from './dockerfile'
 import { KUBERNETES_RULES } from './kubernetes'
+import { CLOUDFORMATION_RULES } from './cloudformation'
 import { SEVERITY_RANK, type Finding, type Rule, type Severity } from './types'
 
 export type { Finding, Rule, Severity } from './types'
 export { SEVERITIES, SEVERITY_RANK } from './types'
 
-export const RULES: Rule[] = [...TERRAFORM_RULES, ...COMPOSE_RULES, ...DOCKERFILE_RULES, ...KUBERNETES_RULES]
+export const RULES: Rule[] = [...TERRAFORM_RULES, ...COMPOSE_RULES, ...DOCKERFILE_RULES, ...KUBERNETES_RULES, ...CLOUDFORMATION_RULES]
 
 export function runChecks(project: Project, rules: Rule[] = RULES): Finding[] {
   const out: Finding[] = []
