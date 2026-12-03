@@ -116,7 +116,7 @@ export function CompareDialog({ currentName, onCancel, onCompare }: Props) {
             ref={fileInput}
             type="file"
             multiple
-            accept=".tf,.tofu,.tfvars,.yml,.yaml,.zip,.env,.dockerfile,Dockerfile,Containerfile"
+            accept=".tf,.tofu,.tfvars,.yml,.yaml,.tpl,.properties,.zip,.env,.dockerfile,Dockerfile,Containerfile,Kustomization"
             hidden
             data-testid="compare-files"
             onChange={(e) => {
