@@ -113,6 +113,24 @@ All return `AdapterResult { nodes, errors, unresolved, providers?, rootDir?, roo
   dir); the node keeps its own file/line, inherited attributes point at the
   `extends:` line and a note says `extends base.yml#web`. extends is not a
   start-order dep. Tests: `adapters/compose.test.ts`.
+  **Remote sources** (`composeRemote.ts`): an `include:` path or `extends.file` that is
+  a git (`https://…/repo.git#ref:path`, `git@host:org/repo.git#ref:path`, `ssh://`,
+  `?ref=&subdir=`), OCI (`oci://registry/repo:tag|@digest`) or other URL is parsed by
+  `parseRemoteRef` and **never downloaded**. `findProvided` maps it to a project file:
+  first the deterministic virtual path `.remote/<host>/<repo>@<ref|HEAD|latest>/<path>`
+  (URLs: `.remote/<host>/<url dir>/<file>`; segments sanitised, no `..`), else an
+  uploaded `…/<folder>/<path>` whose `<folder>` is `repo`, `repo-<ref>`,
+  `repo-<ref without v>` or `repo@<ref>` (case-insensitive, shortest path wins; URL:
+  the URL's last dir). A folder path tries compose.yaml, compose.yml,
+  docker-compose.yml, docker-compose.yaml. A mapped file goes through the normal
+  include machinery (its dir = project dir, its `.env`, conflicts as usual) and is
+  never a root. Unmapped: the entry is skipped and a placeholder card
+  `remote.<host:repo@ref:path>` (type `REMOTE_INCLUDE_TYPE`, `creatable:false`,
+  `easy`) sits on the include line; `depends_on` on an undefined service points at it
+  when it is the project's only missing include; a remote `extends.file` gets an
+  `extends <svc>` edge to its card. All of them are in `project.remoteIncludes`. The
+  viewer's "Provide" dialog uses `placeProvided` to put picked files under the
+  virtual folder (in memory with the project; share links carry them like any file).
 - `dockerfile.ts` — `parseDockerfile` (continuations, `# escape=`, heredocs).
   Stages link via `FROM <stage>`, `COPY --from`, `RUN --mount=…from=`; stages the
   final image doesn't need are `creatable:false` ("skipped by BuildKit").

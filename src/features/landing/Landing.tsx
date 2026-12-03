@@ -12,6 +12,7 @@ import { gcpSample } from '../../samples/gcp'
 import { dockerSample } from '../../samples/docker'
 import { kubernetesSample } from '../../samples/kubernetes'
 import { detectFormat } from '../../core/adapters/detect'
+import { FAQ } from '../../lib/seo'
 import './landing.css'
 
 interface Props {
@@ -137,6 +138,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
             <button onClick={() => go('formats')}>Formats</button>
             <button onClick={() => go('how')}>How it works</button>
             <button onClick={() => go('examples')}>Examples</button>
+            <button onClick={() => go('faq')}>FAQ</button>
           </nav>
           <div className="lp-nav-right">
             <button className="btn ghost icon" onClick={onTheme} title="Toggle theme" aria-label="Toggle theme">
@@ -400,6 +402,24 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
                 <span className="lp-example-desc">{s.desc}</span>
                 <span className="lp-example-stats mono">{s.stats}</span>
               </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------ faq (same text as the JSON-LD FAQPage, src/lib/seo.ts) */}
+      <section id="faq" className="lp-section">
+        <div className="lp-wrap">
+          <div className="lp-section-head reveal">
+            <span className="lp-num">05</span>
+            <h2>Questions people ask.</h2>
+          </div>
+          <div className="lp-faq">
+            {FAQ.map((f) => (
+              <details key={f.q} className="lp-faq-item">
+                <summary>{f.q}</summary>
+                <p>{f.a.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</p>
+              </details>
             ))}
           </div>
         </div>

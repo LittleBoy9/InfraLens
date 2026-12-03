@@ -3,12 +3,22 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>InfraLens · See your infrastructure code</title>
-    <meta name="description" content="Turn Terraform, OpenTofu, Docker Compose and Dockerfiles into an interactive, animated architecture diagram. Simulate deploys, design stacks visually and load-test them, all in your browser." />
+    <!-- seo:head -->
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <style>
+      /* crawler-readable landing text (src/lib/seo.ts), shown only until the app mounts */
+      .seo-shell { max-width: 760px; margin: 0 auto; padding: 48px 20px; font: 15px/1.6 system-ui, sans-serif; color: #e5e5e5; background: #000; }
+      .seo-shell h1 { font-size: 28px; line-height: 1.2; color: #fff; }
+      .seo-shell h2 { font-size: 18px; margin-top: 32px; color: #fff; }
+      .seo-shell h3 { font-size: 15px; margin: 20px 0 4px; color: #fff; }
+      .seo-shell a { color: #fff; }
+      @media (prefers-color-scheme: light) { .seo-shell { color: #262626; background: #fff; } .seo-shell h1, .seo-shell h2, .seo-shell h3, .seo-shell a { color: #000; } }
+    </style>
   </head>
   <body>
     <div id="root"></div>

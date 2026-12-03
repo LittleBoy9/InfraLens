@@ -12,6 +12,8 @@ import { kindColor } from './diagram/kindColor'
 import type { Finding } from '../../core/checks'
 import { IssuesOverview, NodeIssuesSection } from './Issues'
 import { StepsSection } from './StepsSection'
+import { RemoteIncludesOverview, RemoteNodeSection } from './remote/RemoteIncludes'
+import { REMOTE_INCLUDE_TYPE, type RemoteInclude } from '../../core/adapters/composeRemote'
 
 interface Props {
   project: Project
@@ -27,6 +29,9 @@ interface Props {
   findings: Finding[]
   hideLow: boolean
   onToggleLow: () => void
+  /** open the picker for a remote include's file / remove the files provided for it */
+  onProvideRemote: (r: RemoteInclude) => void
+  onRemoveRemote: (r: RemoteInclude) => void
 }
 
 const KIND_LABEL: Record<InfraNode['kind'], string> = {
@@ -67,7 +72,8 @@ function NodeRef({ project, id, onPick, extra }: { project: Project; id: string;
 }
 
 
-function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetailed, onOpenFile, findings, hideLow }: Props & { node: InfraNode }) {
+function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetailed, onOpenFile, findings, hideLow, onProvideRemote }: Props & { node: InfraNode }) {
+  const remote = node.type === REMOTE_INCLUDE_TYPE ? project.remoteIncludes.find((r) => r.nodeId === node.id) : undefined
   const nodeFindings = useMemo(() => findings.filter((f) => f.nodeId === node.id), [findings, node])
   const issueLines = useMemo(() => new Set(nodeFindings.filter((f) => f.file === node.file && f.line && (!hideLow || f.severity !== 'low')).map((f) => f.line!)), [nodeFindings, node, hideLow])
   const usedBy = useUsedBy(project)
@@ -159,6 +165,7 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
         ) : null}
       </section>
 
+      {remote ? <RemoteNodeSection include={remote} onProvide={onProvideRemote} /> : null}
       {node.change ? <ChangeSection change={node.change} /> : null}
       <NodeIssuesSection findings={nodeFindings} hideLow={hideLow} />
 
@@ -371,7 +378,7 @@ function trim(s: string, n: number) {
   return s.length > n ? s.slice(0, n) + '…' : s
 }
 
-function Overview({ project, onPick, onStartSim, findings, hideLow, onToggleLow }: Props) {
+function Overview({ project, onPick, onStartSim, findings, hideLow, onToggleLow, onProvideRemote, onRemoveRemote }: Props) {
   // counts per kind of thing ("Services", "Build stages", "Resources" …), biggest first
   const counts = useMemo(() => {
     const m = new Map<string, number>()
@@ -426,6 +433,8 @@ function Overview({ project, onPick, onStartSim, findings, hideLow, onToggleLow 
         ))}
         <Stat n={project.waves.length} label="Build steps" />
       </div>
+
+      <RemoteIncludesOverview project={project} onPick={onPick} onProvide={onProvideRemote} onRemove={onRemoveRemote} />
 
       <IssuesOverview project={project} findings={findings} hideLow={hideLow} onToggleLow={onToggleLow} onPick={onPick} />
 

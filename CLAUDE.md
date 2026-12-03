@@ -77,7 +77,7 @@ src/
   styles/base.css          design tokens (dark + light), fonts, buttons/inputs, React Flow theming
   styles/fonts.css         self-hosted Geist / Geist Mono @font-face (woff2 from @fontsource-variable/*)
   styles/app.css           workspace, sidebar, details, diagram nodes/edges, simulation styles
-public/favicon.svg         monochrome mark, adapts to light/dark tabs
+public/                    favicon.svg (adapts to light/dark tabs), og-image.png, app icons, site.webmanifest
 helper/                    OPTIONAL local load-test helper (plain Node ≥ 20 ESM, no deps, not bundled):
   infralens-helper.mjs     CLI + HTTP server (127.0.0.1 only): /health, POST /runs, GET /runs/:id/events (SSE), DELETE /runs/:id
   lib/security.mjs         Host / Origin / token gate (pure)      lib/files.mjs    path + size validation, placeholder app sources
@@ -137,6 +137,23 @@ show a toast on the landing page. Decoding is untrusted input: inflate capped at
 
 The builder is separate: its `Design` → `generate()` → real files → can be
 opened in the viewer ("Simulate up") through the same `buildProject` path.
+
+## Deployment, SEO / AEO, license
+
+- **Live site**: https://littleboy9.github.io/InfraLens/ — GitHub Pages, deployed by
+  `.github/workflows/pages.yml` on every push to `main` (runs `npm run check` with
+  `BASE_PATH=/InfraLens/`; `vite.config.ts` uses `base: process.env.BASE_PATH ?? '/'`, so
+  dev stays at `/`). Never hard-code root paths (`/assets/…`); Vite rewrites `index.html`.
+  Workflow actions are pinned to full commit SHAs.
+- **SEO/AEO single source**: `src/lib/seo.ts` (`SITE`, `FEATURES`, `FORMATS`, `FAQ`). The
+  `seoPlugin` in `vite.config.ts` injects `<head>` tags (title, description, canonical, Open
+  Graph, Twitter, three JSON-LD blocks: WebSite, SoftwareApplication, FAQPage), puts a
+  crawler-readable copy of the landing text inside `#root` (React replaces it on mount) and
+  emits `robots.txt` (search + answer-engine crawlers allowed), `sitemap.xml` and `llms.txt`.
+  The landing page renders the same `FAQ` visibly (Google requires FAQ structured data to be
+  visible). Keep every claim true to the shipped app; update it when a format/feature lands.
+  `public/og-image.png` (1200×630, the landing hero) and the icons are committed assets.
+- **License**: GNU AGPL-3.0 (`LICENSE`, `"license": "AGPL-3.0-only"` in package.json).
 
 ## Design system (hard rule)
 
@@ -223,7 +240,8 @@ and each edge placed in its lowest common ancestor container (done in
 
 - Expressions aren't evaluated (`count = var.n` → "×N"); `.tf.json` unsupported.
 - CloudFormation — not yet (adapter planned; landing page lists it as "coming
-  soon"). Remote Compose includes aren't fetched. Helm charts and
+  soon"). Remote Compose includes (git / OCI / URL) are never fetched:
+  the user adds the file and it maps to the include (`core/adapters/composeRemote.ts`). Helm charts and
   Kustomize are rendered in the browser (`core/render/`), best effort.
 - The builder's load test is a model; *real* numbers need the optional local helper
   (Docker + k6). Its placeholder servers stand in for app code the builder doesn't
