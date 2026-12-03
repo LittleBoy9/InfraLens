@@ -198,8 +198,19 @@ Diagram-as-code from a `ViewGraph` (what's on screen, Easy or Detailed):
   ELK); containers are `swimlane` cells and children are parented to them.
   Labels are HTML (`html=1`): HTML-escape the text, then XML-escape the attribute.
 - Ids come from `safeIds` (`n_<sanitised>`, unique); output order is sorted by id
-  so re-exports diff cleanly. Image export (PNG/SVG) lives in the viewer
-  (`Diagram` handle `capture()` + `features/viewer/exportDiagram.ts`).
+  so re-exports diff cleanly.
+- `svg.ts` → standalone vector SVG (`toVectorSvg`): real `<rect>/<text>/<path>`, no
+  foreignObject or external refs, so it opens as editable shapes in Inkscape /
+  Illustrator / Figma (tens of kB instead of MBs). Takes the same relative positions
+  as draw.io (converted to absolute, parents first) plus the layout direction; edges
+  are React Flow's bezier (`getBezierPath`, curvature 0.3) ported here, attached 2 px
+  outside the box like the canvas handles — keep it in sync with `diagram/edges.tsx`.
+  Card geometry mirrors `.tnode` / `.tcontainer` in `app.css`. The viewer passes the
+  theme's resolved tokens (`palette`, default = light), a canvas text measurer and the
+  icon shapes read from the rendered lucide `<svg>`s (tags/attributes allowlisted).
+  Transient states (selection, sim, diff, security badges) are not exported.
+- PNG / Copy PNG are raster captures in the viewer (`Diagram` handle `capture()` +
+  html-to-image in `features/viewer/exportDiagram.ts`).
 
 ## Checks (`checks/`)
 
