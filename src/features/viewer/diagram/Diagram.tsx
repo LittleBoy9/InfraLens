@@ -5,7 +5,8 @@ import {
 import type { toPng } from 'html-to-image'
 import '@xyflow/react/style.css'
 import type { ViewGraph } from '../../../core/model/view'
-import { layoutBest, type Direction, type DirectionChoice, type Positioned } from '../../../core/model/layout'
+import type { Direction, DirectionChoice, Positioned } from '../../../core/model/layout'
+import { createLayoutRunner, type LayoutRunner } from './layoutWorker'
 import { DiagramContext, type DiagramCtx } from './context'
 import type { TfFlowNode } from './nodes'
 import type { FlowEdgeT } from './edges'
@@ -48,6 +49,9 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
   const [usedDir, setUsedDir] = useState<Direction>('RIGHT')
   const usedDirRef = useRef<Direction>('RIGHT')
   const layoutToken = useRef(0)
+  // ELK runs in Web Workers (main-thread fallback); a new run supersedes the previous one
+  const runnerRef = useRef<LayoutRunner | null>(null)
+  useEffect(() => () => runnerRef.current?.dispose(), [])
   const reducedMotion = useReducedMotion()
   // read inside async callbacks / imperative handlers without re-running layout
   const reducedRef = useRef(reducedMotion)
@@ -62,8 +66,9 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram({ view,
     const token = ++layoutToken.current
     setLaidOut(false)
     const box = document.querySelector('.canvas')?.getBoundingClientRect()
-    layoutBest(view, direction, box?.width || 1200, box?.height || 800).then((res) => {
-      if (token !== layoutToken.current) return
+    runnerRef.current ??= createLayoutRunner()
+    runnerRef.current.run(view, direction, box?.width || 1200, box?.height || 800).then((res) => {
+      if (!res || token !== layoutToken.current) return
       const pos = res.positions
       setUsedDir(res.direction)
       usedDirRef.current = res.direction

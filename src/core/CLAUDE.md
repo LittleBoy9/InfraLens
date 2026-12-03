@@ -171,6 +171,11 @@ entries for common AWS/Azure/GCP/K8s types, regex `RULES` for the long tail
 - Layout: ELK layered with `INCLUDE_CHILDREN`; edges placed in their LCA
   container; `layoutBest('AUTO')` lays out both directions and keeps the one
   that fits the canvas at a larger zoom (DOWN must win by >10%).
+- Engine: `layoutView`/`layoutBest` take an optional `ElkEngine` per direction and
+  an `AbortSignal`. The default `inThreadElk` dynamic-imports `elk.bundled.js` on
+  first use (Node/tests, fallback). The viewer passes Web Worker engines
+  (`features/viewer/diagram/layoutWorker.ts`). Once the signal is aborted a failed
+  layout rethrows instead of warning and retrying flat.
 
 ## Diff (`model/diff.ts`)
 
