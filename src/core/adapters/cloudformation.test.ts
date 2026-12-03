@@ -75,7 +75,8 @@ describe('detection', () => {
     expect(detectFormat({ path: 'k8s.yaml', content: 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  Type: AWS::S3::Bucket\n' })).toBe('kubernetes')
     // Serverless Framework: CloudFormation nested under a lowercase resources: key
     expect(detectFormat({ path: 'serverless.yml', content: 'service: x\nresources:\n  Resources:\n    B:\n      Type: AWS::S3::Bucket\n' })).toBeUndefined()
-    expect(detectFormat({ path: '.github/workflows/ci.yml', content: 'on: push\njobs:\n  b:\n    runs-on: ubuntu-latest\n' })).toBeUndefined()
+    // a workflow is GitHub Actions, never CloudFormation
+    expect(detectFormat({ path: '.github/workflows/ci.yml', content: 'on: push\njobs:\n  b:\n    runs-on: ubuntu-latest\n' })).toBe('github-actions')
     expect(detectFormat({ path: 'notes.yaml', content: 'Resources:\n  - name: docs\n    Type: link\n' })).toBeUndefined()
     expect(detectFormat({ path: 'plan.json', content: '{"format_version":"1.2","planned_values":{"root_module":{}},"resource_changes":[{"type":"aws_cloudformation_stack","change":{"after":{"template_body":"{\\"Resources\\": {\\"B\\": {\\"Type\\": \\"AWS::S3::Bucket\\"}}}"}}}]}' })).toBe('tfplan')
     expect(detectFormat({ path: 'policy.json', content: '{ "Statement": [{ "Effect": "Allow", "Resource": "*" }] }' })).toBeUndefined()
