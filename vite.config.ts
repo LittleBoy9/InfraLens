@@ -1,11 +1,33 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import { configDefaults } from 'vitest/config'
+import { headTags, llmsTxt, robotsTxt, sitemapXml, staticContent } from './src/lib/seo.ts'
+
+/**
+ * SEO / AEO from src/lib/seo.ts: <head> tags + JSON-LD, crawler-readable landing text inside
+ * #root (React replaces it on mount), and robots.txt / sitemap.xml / llms.txt in the build.
+ */
+function seoPlugin(): Plugin {
+  return {
+    name: 'infralens-seo',
+    transformIndexHtml(html) {
+      return html.replace('<!-- seo:head -->', headTags().trimStart()).replace('<div id="root"></div>', `<div id="root">${staticContent()}</div>`)
+    },
+    generateBundle() {
+      const lastmod = new Date().toISOString().slice(0, 10)
+      this.emitFile({ type: 'asset', fileName: 'robots.txt', source: robotsTxt() })
+      this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemapXml(lastmod) })
+      this.emitFile({ type: 'asset', fileName: 'llms.txt', source: llmsTxt() })
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  // GitHub Pages serves the site under /InfraLens/ (the Pages workflow sets BASE_PATH); dev stays at /
+  base: process.env.BASE_PATH ?? '/',
+  plugins: [react(), seoPlugin()],
   build: {
     rolldownOptions: {
       output: {

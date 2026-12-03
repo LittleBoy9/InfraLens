@@ -1009,3 +1009,55 @@
     scroll-behavior: auto;
   }
 }
+
+/* =============================== FAQ */
+.lp-faq {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+}
+.lp-faq-item {
+  border-bottom: 1px solid var(--border);
+}
+.lp-faq-item summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 18px 32px 18px 0;
+  position: relative;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+.lp-faq-item summary::-webkit-details-marker {
+  display: none;
+}
+.lp-faq-item summary::after {
+  content: '+';
+  position: absolute;
+  right: 4px;
+  top: 16px;
+  font-family: 'Geist Mono', monospace;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.lp-faq-item[open] summary::after {
+  content: '−';
+}
+.lp-faq-item summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.lp-faq-item p {
+  margin: 0 0 18px;
+  max-width: 72ch;
+  color: var(--text-2);
+  line-height: 1.65;
+}
+.lp-faq-item code {
+  font-family: 'Geist Mono', monospace;
+  font-size: 0.92em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--panel-2);
+}

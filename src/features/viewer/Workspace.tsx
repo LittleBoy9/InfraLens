@@ -21,6 +21,8 @@ import { ShareButton } from '../../components/ShareButton'
 import { encodeProject, isSecretProne, linkFor } from '../../lib/share'
 import { ExportMenu } from './ExportMenu'
 import { runExport, type ExportAction } from './exportDiagram'
+import { ProvideRemoteDialog } from './remote/ProvideRemoteDialog'
+import type { RemoteInclude } from '../../core/adapters/composeRemote'
 
 interface Props {
   files: SourceFile[]
@@ -43,8 +45,12 @@ export function Workspace(props: Props) {
   )
 }
 
-function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initialMode, initialRoot }: Props) {
+function WorkspaceInner({ files: uploaded, name, theme, onTheme, onReset, backLabel, initialMode, initialRoot }: Props) {
   const [root, setRoot] = useState<string | undefined>(initialRoot)
+  // the project's files: the upload plus files the user provides for remote includes (in memory only)
+  const [own, setOwn] = useState({ base: uploaded, list: uploaded })
+  if (own.base !== uploaded) setOwn({ base: uploaded, list: uploaded })
+  const files = own.base === uploaded ? own.list : uploaded
   const project = useMemo(() => buildProject(files, root), [files, root])
   const [mode, setMode] = useState<ViewMode>(initialMode ?? 'easy')
   const [direction, setDirection] = useState<DirectionChoice>('AUTO')
@@ -57,6 +63,15 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
   const [codeFile, setCodeFile] = useState<string | null>(null)
   const [codeHover, setCodeHover] = useState<string | null>(null)
   const diagram = useRef<DiagramHandle>(null)
+  const [providing, setProviding] = useState<RemoteInclude | null>(null)
+  /** replace (or with no files, drop) what was provided for a remote include */
+  const setRemoteFiles = useCallback((r: RemoteInclude, placed: SourceFile[]) => {
+    const dir = `${r.ref.root}/`
+    setOwn((o) => ({ ...o, list: [...o.list.filter((f) => !f.path.startsWith(dir)), ...placed] }))
+    setCodeFile((f) => (f?.startsWith(dir) ? null : f))
+    setSimCtl(null)
+    setSelected(null)
+  }, [])
   // static security / best-practice hints (pure, offline)
   const findings = useMemo(() => runChecks(project), [project])
   const [hideLow, setHideLow] = useState(readHideLow)
@@ -411,9 +426,21 @@ function WorkspaceInner({ files, name, theme, onTheme, onReset, backLabel, initi
             findings={findings}
             hideLow={hideLow}
             onToggleLow={toggleLow}
+            onProvideRemote={setProviding}
+            onRemoveRemote={(r) => setRemoteFiles(r, [])}
           />
         )}
       </div>
+      {providing ? (
+        <ProvideRemoteDialog
+          include={providing}
+          onCancel={() => setProviding(null)}
+          onProvide={(placed) => {
+            setProviding(null)
+            setRemoteFiles(providing, placed)
+          }}
+        />
+      ) : null}
       {compareOpen ? <CompareDialog currentName={name} onCancel={() => setCompareOpen(false)} onCompare={startCompare} /> : null}
     </div>
   )

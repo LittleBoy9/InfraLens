@@ -8,6 +8,8 @@ import { gcpSample } from '../../samples/gcp'
 import { dockerSample } from '../../samples/docker'
 import { tfplanSample } from '../../samples/tfplan'
 import { kubernetesSample } from '../../samples/kubernetes'
+import { cloudformationSample } from '../../samples/cloudformation'
+import { githubActionsSample } from '../../samples/githubActions'
 
 const deps = (p: ReturnType<typeof buildProject>, id: string) => p.nodes.get(id)?.deps.map((d) => d.target) ?? []
 
@@ -135,6 +137,47 @@ describe('Terraform plan JSON', () => {
   })
 })
 
+describe('CloudFormation', () => {
+  const c = buildProject(cloudformationSample)
+
+  it('reads the sample without errors or dangling references', () => {
+    expect(c.formats).toEqual(['cloudformation'])
+    expect(c.primary).toBe('cloudformation')
+    expect(c.verbs.upCmd).toBe('aws cloudformation deploy')
+    expect(c.errors).toEqual([])
+    expect(c.unresolved).toEqual([])
+    expect(c.nodes.size).toBe(43)
+    expect([...c.nodes.values()].filter((n) => n.kind === 'resource').length).toBe(34)
+    expect(c.langOf('cloudformation/template.yaml')).toBe('yaml')
+  })
+
+  it('links resources through Ref, GetAtt, Sub, FindInMap, conditions and DependsOn', () => {
+    expect(deps(c, 'cfn.PublicSubnetA')).toEqual(['cfn.Vpc'])
+    expect(deps(c, 'cfn.TaskDefinition')).toEqual(expect.arrayContaining(['cfn.TaskExecutionRole', 'cfn.TaskRole', 'cfn.Database', 'cfn.UploadsBucket', 'cfn.param.ImageUri']))
+    expect(deps(c, 'cfn.TaskRole')).toEqual(['cfn.UploadsBucket'])
+    expect(deps(c, 'cfn.WebService')).toEqual(expect.arrayContaining(['cfn.Cluster', 'cfn.TargetGroup', 'cfn.mapping.EnvConfig', 'cfn.PrivateSubnetA']))
+    expect(c.nodes.get('cfn.WebService')?.deps.find((d) => d.target === 'cfn.HttpsListener')?.explicit).toBe(true)
+    expect(deps(c, 'cfn.HighCpuAlarm')).toContain('cfn.condition.IsProd')
+    expect(deps(c, 'cfn.output.AppUrl')).toEqual(['cfn.LoadBalancer'])
+    expect(c.nodes.get('cfn.param.DbPassword')?.secret).toBe(true)
+  })
+
+  it('orders the deploy in dependency waves', () => {
+    expect(c.waves.length).toBe(8)
+    expect(c.nodes.get('cfn.Vpc')?.wave).toBe(0)
+    expect(c.nodes.get('cfn.Database')?.wave).toBe(4)
+    expect(c.nodes.get('cfn.WebService')?.wave).toBe(6)
+    expect(c.nodes.get('cfn.HighCpuAlarm')?.wave).toBe(7)
+  })
+
+  it('nests subnets in the VPC and draws associations as edges in the Easy view', () => {
+    const v = computeView(c, 'easy')
+    expect(v.nodes.find((n) => n.id === 'cfn.PrivateSubnetA')?.parent).toBe('cfn.Vpc')
+    expect(v.nodes.some((n) => n.id === 'cfn.PublicSubnetARoutes')).toBe(false)
+    expect(v.edges.some((e) => e.source === 'cfn.PublicRouteTable' && e.target === 'cfn.PublicSubnetA' && e.style === 'glue')).toBe(true)
+  })
+})
+
 describe('Kubernetes', () => {
   const k = buildProject(kubernetesSample)
   const id = (s: string) => `k8s.shop.${s}`
@@ -183,6 +226,59 @@ describe('Kubernetes', () => {
     const s = k.nodes.get(id('Secret.postgres-credentials'))!
     expect(s.attributes.map((a) => a.expr).join(' ')).not.toContain('change-me')
     expect(s.maskLines).toEqual([18, 19])
+  })
+})
+
+describe('GitHub Actions', () => {
+  const g = buildProject(githubActionsSample)
+  const ci = (j: string) => `.github/workflows/ci.yml#job.${j}`
+  const dep = (j: string) => `.github/workflows/deploy.yml#job.${j}`
+  const reu = (j: string) => `.github/workflows/reusable-deploy.yml#job.${j}`
+
+  it('reads the four workflows and the composite action without errors', () => {
+    expect(g.formats).toEqual(['github-actions'])
+    expect(g.errors).toEqual([])
+    expect(g.unresolved).toEqual([])
+    expect(g.nodes.size).toBe(41)
+    expect(g.primary).toBe('github-actions')
+    expect(g.verbs.upCmd).toBe('gh workflow run')
+    expect(g.verbs.downLabel).toBe('')
+  })
+
+  it('wires needs, outputs, the matrix, the reusable workflow, workflow_run and the local action', () => {
+    expect(deps(g, ci('build'))).toEqual(expect.arrayContaining([ci('lint'), ci('test'), '.github/actions/setup-node-pnpm/action.yml#action']))
+    expect(g.nodes.get(ci('report'))?.deps.find((d) => d.target === ci('build') && d.via === 'outputs.version')).toBeTruthy()
+    expect(g.nodes.get(ci('test'))).toMatchObject({ kind: 'module', count: '3' })
+    expect(g.nodes.get(`${ci('test')}[2]`)?.name).toBe('test (24)')
+    expect(deps(g, ci('test'))).toContain(`${ci('test')}.service.postgres`)
+    expect(deps(g, dep('staging'))).toEqual(expect.arrayContaining([dep('image'), '.github/workflows/reusable-deploy.yml#workflow']))
+    expect(deps(g, '.github/workflows/deploy.yml#on.workflow_run')).toEqual(['.github/workflows/ci.yml#workflow'])
+    expect(deps(g, dep('production'))).toEqual(expect.arrayContaining([dep('smoke'), 'gha.var.AWS_DEPLOY_ROLE_ARN', '.github/workflows/deploy.yml#env.AWS_REGION']))
+    expect(deps(g, '.github/workflows/release.yml#job.publish')).toContain('gha.secret.NPM_TOKEN')
+  })
+
+  it('replays a pipeline run: CI, then the deploy chain through the reusable workflow', () => {
+    expect(g.waves.length).toBe(9)
+    const wave = (id: string) => g.nodes.get(id)?.wave
+    expect(g.waves[0]).toEqual([ci('lint'), `${ci('test')}[0]`, `${ci('test')}[1]`, `${ci('test')}[2]`, '.github/workflows/release.yml#job.verify'])
+    expect(wave(ci('build'))).toBe(1)
+    expect(wave(ci('report'))).toBe(2)
+    expect(wave(dep('image'))).toBe(3)
+    expect(wave(reu('migrate'))).toBe(4)
+    expect(wave(reu('rollout'))).toBe(5)
+    expect(wave(dep('staging'))).toBe(6)
+    expect(wave(dep('smoke'))).toBe(7)
+    expect(wave(dep('production'))).toBe(8)
+  })
+
+  it('draws each workflow as a box in both views', () => {
+    for (const mode of ['easy', 'detailed'] as const) {
+      const byId = new Map(computeView(g, mode).nodes.map((n) => [n.id, n]))
+      expect(byId.get('.github/workflows/ci.yml#workflow')?.isContainer).toBe(true)
+      expect(byId.get(ci('build'))?.parent).toBe('.github/workflows/ci.yml#workflow')
+      expect(byId.get(`${ci('test')}[0]`)?.parent).toBe(ci('test'))
+    }
+    expect(computeView(g, 'easy').edges.some((e) => e.source === '.github/workflows/ci.yml#workflow' && e.target === '.github/workflows/deploy.yml#workflow')).toBe(true)
   })
 })
 
