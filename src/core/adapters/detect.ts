@@ -1,5 +1,6 @@
 import type { Format, SourceFile } from '../model/build'
 import { looksLikePlanJson } from './tfplan'
+import { looksLikeCloudFormation } from './cloudformation'
 
 // accept Windows separators too (zips made on Windows can contain `a\\b`)
 const base = (p: string) => p.split(/[\\/]/).pop() ?? p
@@ -12,7 +13,8 @@ export const isKustomizationFile = (p: string) => /^(kustomization\.ya?ml|Kustom
 /** Helm chart pieces: Chart.yaml, and templates (incl. `_helpers.tpl`) inside a `templates/` folder */
 export const isChartFile = (p: string) => base(p) === 'Chart.yaml'
 const isChartTemplate = (f: SourceFile) =>
-  /(^|[\\/])templates[\\/]/.test(f.path) && (/\.tpl$/i.test(f.path) || (isYamlName(f.path) && /\{\{[\s\S]*?\}\}/.test(f.content)))
+  /(^|[\\/])templates[\\/]/.test(f.path) &&
+  (/\.tpl$/i.test(f.path) || (isYamlName(f.path) && /\{\{[\s\S]*?\}\}/.test(f.content) && !looksLikeCloudFormation(f.content))) // CloudFormation has {{resolve:…}}
 /** chart values (`values.yaml`, `values-prod.yaml` …): read by the Helm renderer, never a manifest or a Compose file */
 const isValuesFile = (p: string) => /^values([.-][\w.-]+)?\.ya?ml$/i.test(base(p))
 
@@ -23,11 +25,15 @@ export function detectFormat(f: SourceFile): Format | undefined {
   // Helm charts and Kustomize are rendered into Kubernetes manifests before the adapters run
   if (isKustomizationFile(f.path) || isChartFile(f.path) || isChartTemplate(f)) return 'kubernetes'
   // `tofu show -json` output (plan or state); `.tf.json` config is a different thing and unsupported
-  if (/\.json$/i.test(f.path) && !/\.tf\.json$/i.test(f.path)) return looksLikePlanJson(f.content) ? 'tfplan' : undefined
+  if (/\.json$/i.test(f.path) && !/\.tf\.json$/i.test(f.path)) return looksLikePlanJson(f.content) ? 'tfplan' : looksLikeCloudFormation(f.content) ? 'cloudformation' : undefined
+  // CloudFormation templates are often `*.template` (YAML or JSON)
+  if (/\.template$/i.test(f.path)) return looksLikeCloudFormation(f.content) ? 'cloudformation' : undefined
   if (isYamlName(f.path)) {
     const name = base(f.path).toLowerCase()
     if (isValuesFile(name)) return undefined
     if (/^(docker-)?compose([.-][\w.-]+)?\.ya?ml$/.test(name)) return 'compose'
+    // AWSTemplateFormatVersion / SAM Transform / top-level Resources with AWS:: types (keys are capitalised, never Compose or K8s)
+    if (looksLikeCloudFormation(f.content)) return 'cloudformation'
     // any other YAML whose top level has a `services:` map and isn't K8s / CI
     if (/^services\s*:/m.test(f.content) && !/^(apiVersion|kind|jobs|on|stages)\s*:/m.test(f.content)) return 'compose'
     if (isKubernetesYaml(f.path, f.content)) return 'kubernetes'
@@ -70,7 +76,7 @@ export function isKubernetesYaml(path: string, content: string): boolean {
  * `Kustomization`, and `*.env` / `*.properties` files that Kustomize generators read.
  */
 export const WANTED_FILE = (p: string) =>
-  /\.(tf|tofu|tfvars|ya?ml|tpl|properties|env)$/i.test(p) ||
+  /\.(tf|tofu|tfvars|ya?ml|tpl|properties|env|template)$/i.test(p) ||
   isDockerfileName(p) ||
   /(^|[\\/])\.env(\.[\w.-]+)?$/.test(p) ||
   /(^|[\\/])Kustomization$/.test(p) ||
