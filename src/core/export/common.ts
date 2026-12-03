@@ -12,7 +12,8 @@ export const isSmall = (n: InfraNode) => SMALL_KINDS.has(n.kind)
 /** Same two lines a card shows on the canvas: the name, then the friendly type (Easy) or raw type (Detailed). */
 export function nodeCaption(n: InfraNode, mode: ViewMode): { title: string; subtitle: string } {
   if (isSmall(n)) return { title: n.name, subtitle: n.pillLabel ?? n.kind }
-  if (n.kind === 'module') return { title: n.name, subtitle: n.source ? `${moduleWord(n)} · ${n.source}` : moduleWord(n) }
+  const word = moduleWord(n)
+  if (word) return { title: n.name, subtitle: n.source ? `${word} · ${n.source}` : word }
   return { title: n.name, subtitle: mode === 'easy' ? n.friendly : n.type }
 }
 

@@ -39,7 +39,7 @@ describe('detectFormat: Kubernetes', () => {
   it('leaves other YAML alone', () => {
     expect(d('compose.yaml', 'services:\n  a:\n    image: nginx\n')).toBe('compose')
     expect(d('stack.yaml', 'services:\n  a:\n    image: nginx\n')).toBe('compose')
-    expect(d('.github/workflows/ci.yml', 'name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n')).toBeUndefined()
+    expect(d('.github/workflows/ci.yml', 'name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n')).toBe('github-actions')
     expect(d('.gitlab-ci.yml', 'stages: [test]\ntest:\n  script: npm test\n')).toBeUndefined()
     expect(d('chart/values.yaml', 'replicaCount: 2\nimage:\n  repository: nginx\n')).toBeUndefined()
     // values files are never Compose, even with a top-level services: key

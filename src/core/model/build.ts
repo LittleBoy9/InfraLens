@@ -13,17 +13,23 @@ import { dockerfileAdapter } from '../adapters/dockerfile'
 import { kubernetesAdapter } from '../adapters/kubernetes'
 import { tfplanAdapter } from '../adapters/tfplan'
 import { cloudformationAdapter } from '../adapters/cloudformation'
+import { githubActionsAdapter } from '../adapters/githubActions'
 import { renderSources } from '../render'
+import type { RemoteInclude } from '../adapters/composeRemote'
 
 export interface SourceFile {
   path: string
   content: string
 }
 
-export type Format = 'terraform' | 'compose' | 'dockerfile' | 'kubernetes' | 'tfplan' | 'cloudformation'
+export type Format = 'terraform' | 'compose' | 'dockerfile' | 'kubernetes' | 'tfplan' | 'cloudformation' | 'github-actions'
 
-/** what a `module` node is called on cards: a Terraform module or a CloudFormation nested stack */
-export const moduleWord = (n: { format: Format }) => (n.format === 'cloudformation' ? 'nested stack' : 'module')
+/**
+ * Caption word for a module box: a Terraform / OpenTofu module or a CloudFormation nested stack.
+ * Other formats reuse kind `module` for their own boxes (e.g. a GitHub Actions workflow) and get none.
+ */
+export const moduleWord = (n: InfraNode): string | undefined =>
+  n.kind !== 'module' ? undefined : n.format === 'cloudformation' ? 'nested stack' : isTerraformFamily(n.format) ? 'module' : undefined
 
 /** Terraform-shaped nodes (HCL or plan JSON): addresses as ids, "read" data sources */
 export const isTerraformFamily = (f: Format) => f === 'terraform' || f === 'tfplan'
@@ -116,6 +122,8 @@ export interface AdapterResult {
   rootCandidates?: string[]
   /** wording override for this format (e.g. plan vs state JSON) */
   verbs?: Verbs
+  /** Compose include: / extends.file entries that point at git, OCI or URLs (never downloaded) */
+  remoteIncludes?: RemoteInclude[]
 }
 
 export interface Verbs {
@@ -139,6 +147,8 @@ export const VERBS: Record<Format, Verbs> = {
   dockerfile: { upCmd: 'docker build', downCmd: 'docker image rm', upLabel: 'Simulate build', downLabel: 'Remove', doing: 'Building', undoing: 'Removing', noun: 'build stages' },
   kubernetes: { upCmd: 'kubectl apply -f .', downCmd: 'kubectl delete -f .', upLabel: 'Simulate apply', downLabel: 'Delete', doing: 'Applying', undoing: 'Deleting', noun: 'objects' },
   cloudformation: { upCmd: 'aws cloudformation deploy', downCmd: 'aws cloudformation delete-stack', upLabel: 'Simulate deploy', downLabel: 'Delete stack', doing: 'Creating', undoing: 'Deleting', noun: 'resources' },
+  // a pipeline run has no reverse: empty downLabel hides it
+  'github-actions': { upCmd: 'gh workflow run', downCmd: '', upLabel: 'Run workflow', downLabel: '', doing: 'Running', undoing: 'Cancelling', noun: 'jobs' },
 }
 
 export const FORMAT_LABEL: Record<Format, string> = {
@@ -148,6 +158,7 @@ export const FORMAT_LABEL: Record<Format, string> = {
   kubernetes: 'Kubernetes',
   tfplan: 'Terraform / OpenTofu plan JSON',
   cloudformation: 'AWS CloudFormation',
+  'github-actions': 'GitHub Actions',
 }
 
 export interface Project {
@@ -175,6 +186,8 @@ export interface Project {
   applyDeps: Map<string, Set<string>>
   errors: { file: string; line: number; message: string }[]
   unresolved: { from: string; ref: string }[]
+  /** remote Compose sources (git / OCI / URL) and the file each resolved to, if any; never downloaded */
+  remoteIncludes: RemoteInclude[]
   providers: string[]
   /** language of each file, for syntax highlighting */
   langOf: (path: string) => 'hcl' | 'yaml' | 'dockerfile' | 'text'
@@ -199,7 +212,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
   const render = renderSources(uploaded, chosenRoot)
   const rendered: Project['rendered'] = new Map(render.files.map((f) => [f.path, { tool: f.tool, from: f.from, note: f.note }]))
   const files: SourceFile[] = [...uploaded, ...render.files.map((f) => ({ path: f.path, content: f.content }))]
-  const byFormat: Record<Format, SourceFile[]> = { terraform: [], compose: [], dockerfile: [], kubernetes: [], tfplan: [], cloudformation: [] }
+  const byFormat: Record<Format, SourceFile[]> = { terraform: [], compose: [], dockerfile: [], kubernetes: [], tfplan: [], cloudformation: [], 'github-actions': [] }
   const extras: SourceFile[] = [] // .tfvars, .env …
   const langs = new Map<string, ReturnType<Project['langOf']>>()
   for (const f of files) {
@@ -221,6 +234,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
   const nodes = new Map<string, InfraNode>()
   const errors: Project['errors'] = [...render.errors]
   const unresolved: Project['unresolved'] = []
+  const remoteIncludes: RemoteInclude[] = []
   let providers: string[] = []
   let rootDir = ''
   let rootCandidates: string[] = []
@@ -242,6 +256,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
     for (const n of r.nodes) nodes.set(n.id, n)
     errors.push(...r.errors)
     unresolved.push(...r.unresolved)
+    if (r.remoteIncludes) remoteIncludes.push(...r.remoteIncludes)
   }
 
   // each adapter runs per file where possible, so a crash only loses that file
@@ -285,6 +300,8 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
   // Kubernetes: all manifests together (a Service in one file selects a Deployment in another)
   if (byFormat.kubernetes.length)
     merge('kubernetes', () => kubernetesAdapter(byFormat.kubernetes, { rendered: new Set(rendered.keys()) }), byFormat.kubernetes)
+  // GitHub Actions: all workflows together (reusable workflows, workflow_run and local actions cross files)
+  if (byFormat['github-actions'].length) merge('github-actions', () => githubActionsAdapter(byFormat['github-actions']), byFormat['github-actions'])
   // nothing produced but a renderer complained: still a Kubernetes project (so the errors are shown)
   if (render.errors.length && !formats.includes('kubernetes') && (render.consumed.size || render.files.length)) formats.push('kubernetes')
 
@@ -379,6 +396,7 @@ export function buildProject(input: SourceFile[], chosenRoot?: string): Project 
     applyDeps,
     errors,
     unresolved,
+    remoteIncludes,
     providers,
     langOf: (p) => langs.get(p) ?? 'text',
   }
@@ -400,6 +418,7 @@ export function nodeLabel(project: Project, id: string): string {
     const ns = /^k8s\.([a-z0-9][a-z0-9-]*)\.[A-Z]/.exec(n.id)?.[1]
     return `${n.type} ${ns && ns !== 'default' ? `${ns}/` : ''}${n.name}`
   }
+  if (n.format === 'github-actions') return ghaLabel(n)
   const kind = n.id.replace(/^.*\//, '').split('.')[0]
   return kind === 'host' ? 'host' : `${kind} ${n.name}`
 }
@@ -411,6 +430,20 @@ function cfnLabel(n: InfraNode): string {
   const stacks = n.modulePath.map((m) => `${m.slice(m.lastIndexOf('.') + 1)} › `).join('')
   return `${file}${stacks}${word}${n.name}`
 }
+
+/** GitHub Actions: `secrets.X`, `workflow ci.yml`, `ci.yml › build` */
+function ghaLabel(n: InfraNode): string {
+  const file = n.file.split('/').pop() ?? n.file
+  if (n.id.startsWith('gha.secret.')) return `secrets.${n.name}`
+  if (n.id.startsWith('gha.var.')) return `vars.${n.name}`
+  if (n.id.startsWith('gha.uses.')) return n.id.slice('gha.uses.'.length)
+  if (n.id.endsWith('#workflow')) return `workflow ${file}`
+  if (n.id.endsWith('#action')) return `action ${n.file.replace(/\/action\.ya?ml$/i, '')}`
+  return `${file} › ${n.pillLabel ? `${n.pillLabel} ` : ''}${n.name}`
+}
+
+/** a Terraform / OpenTofu module (other formats reuse kind `module` for their own boxes) */
+export const isTfModule = (n: InfraNode) => n.kind === 'module' && isTerraformFamily(n.format)
 
 const SECRET_KEY = /(pass(word)?|secret|token|api[_-]?key|private[_-]?key|credential|auth)/i
 export const looksSecret = (key: string) => SECRET_KEY.test(key)

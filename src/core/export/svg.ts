@@ -156,8 +156,9 @@ const SMALL = new Set(['variable', 'local', 'output', 'provider'])
 const shortSrc = (s?: string) => (!s ? 'module' : s.length > 34 ? '…' + s.slice(-33) : s)
 
 function cardType(n: InfraNode, mode: ViewMode) {
-  if (mode === 'easy') return n.kind === 'module' ? `${moduleWord(n)} · ${shortSrc(n.source)}` : n.friendly
-  return n.kind === 'module' ? shortSrc(n.source) : n.type
+  const word = moduleWord(n)
+  if (mode === 'easy') return word ? `${word} · ${shortSrc(n.source)}` : n.friendly
+  return word ? shortSrc(n.source) : n.type
 }
 
 function pillLabel(n: InfraNode) {
@@ -332,7 +333,7 @@ export function toVectorSvg(view: ViewGraph, opts: SvgOptions): string {
     const room = r.width - 14 - 24 - 8 - 14 - (marks.length ? badgeWidth(marks) + 2 : 0)
     const title = fitText(n.name, room, nameFont, measure)
     const nameW = measure(title, nameFont)
-    const typeText = fitText(isModule ? `${moduleWord(n)} · ${shortSrc(n.source)}` : n.friendly, room - nameW - 8, typeFont, measure)
+    const typeText = fitText(moduleWord(n) ? `${moduleWord(n)} · ${shortSrc(n.source)}` : n.friendly, room - nameW - 8, typeFont, measure)
     const tx = x + 14 + 24 + 8
     parts.push(text(tx, y + 25.25, title, nameFont, pal.text))
     let after = tx + nameW + 8

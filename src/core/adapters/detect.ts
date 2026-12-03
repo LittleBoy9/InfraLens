@@ -45,6 +45,7 @@ export function detectFormat(f: SourceFile): Format | undefined {
   if (isYamlName(f.path)) {
     const name = base(f.path).toLowerCase()
     if (isValuesFile(name)) return undefined
+    if (isGithubActionsYaml(f.path, f.content)) return 'github-actions'
     if (/^(docker-)?compose([.-][\w.-]+)?\.ya?ml$/.test(name)) return 'compose'
     // AWSTemplateFormatVersion / SAM Transform / top-level Resources with AWS:: types (keys are capitalised, never Compose or K8s)
     if (looksLikeCloudFormation(f.content)) return 'cloudformation'
@@ -53,6 +54,19 @@ export function detectFormat(f: SourceFile): Format | undefined {
     if (isKubernetesYaml(f.path, f.content)) return 'kubernetes'
   }
   return undefined
+}
+
+/**
+ * GitHub Actions: a workflow (top-level `on:` + `jobs:`) under `.github/workflows/` (any prefix),
+ * or anywhere when its jobs say `runs-on:` / `uses:` and nothing marks it as another tool's YAML;
+ * action metadata `action.yml` with `runs:`. Gitea / Forgejo workflows use the same format.
+ */
+export function isGithubActionsYaml(path: string, content: string): boolean {
+  const p = path.replace(/\\/g, '/')
+  if (/^action\.ya?ml$/i.test(base(p))) return /^runs\s*:/m.test(content) && !/^(apiVersion|kind|services)\s*:/m.test(content)
+  if (!/^jobs\s*:/m.test(content) || !/^(on|"on"|'on')\s*:/m.test(content)) return false
+  if (/(^|\/)\.(github|gitea|forgejo)\/workflows\/[^/]+$/.test(p)) return true
+  return /^[\s-]+(runs-on|uses)\s*:/m.test(content) && !/^(apiVersion|kind|services|stages|Resources|AWSTemplateFormatVersion)\s*:/m.test(content)
 }
 
 // JSON files that are never a plan: skip them without reading (others are sniffed by content)
