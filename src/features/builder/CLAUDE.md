@@ -15,6 +15,9 @@
 | `download.ts` | `downloadZip` (JSZip) |
 | `shareDesign.ts` | `designForShare` (drops secrets) / `designFromShare` (validates untrusted JSON) for `#v1:b=` links |
 | `LoadPanel.tsx`, `charts.tsx` | load-test UI; SVG `LineChart` + `UtilBars` (`utilStatus` / `STATUS_LABEL` live in `loadModel.ts`) |
+| `helperClient.ts` | real tests via the local helper: fetch calls to `127.0.0.1`, SSE parsing (`parseSse` / `toHelperEvent`), `planStages` (pattern → k6 stages), `buildRunRequest`, `summarizeMeasured`, friendly error text |
+| `realLoad.ts` | module-level store + `useRealLoad()` (mode, port, in-memory token, connection, current run), `realActions` |
+| `RealLoadPanel.tsx` | Real mode UI: `RealConnect`, `RealRunControls`, `RealResults` |
 
 `.tsx` files export components only (oxlint `only-export-components`); shared
 values go in a `.ts` file.
@@ -64,6 +67,33 @@ external load balancer". Invalid numbers (NaN, ≤ 0) are clamped inside the mod
 (validate() reports them), so charts never see NaN/∞/negatives. Traffic entry
 falls back to any non-worker/monitor service (`defaultEntryId`). Tests pin the starter design at
 **1600 req/s saturation, bottleneck `api`**.
+
+## Real load tests (optional local helper)
+
+The Load tab has a **Simulated | Real (local helper)** switch (`realLoad.ts` mode).
+Real mode never contacts anything until the user clicks Connect (`GET /health`),
+Run real test (`POST /runs` with `generate()` files + plan + placeholders, then
+`GET /runs/:id/events`) or Cancel (`DELETE /runs/:id`), always on
+`http://127.0.0.1:<port>` with `Authorization: Bearer <token>`. The token and port live in
+the module store only (no localStorage/sessionStorage). SSE is read with `fetch` because
+`EventSource` can't send headers.
+
+- State is a module store, not component state, so a run keeps streaming across tab
+  switches; only `LoadPanel` and the `RealLoadPanel` components subscribe, never
+  `Builder`/`Canvas` (a streaming run must not re-render the canvas).
+- Plan: `planStages(pattern, peak, D)` mirrors `rateAt` as k6 `ramping-arrival-rate`
+  stages (integer targets, whole seconds, total = D). A proxy entry spreads requests over
+  its nginx routes (`/` = first upstream, `/<name>/` others) by link weight.
+- Placeholders: services with `build` + a template `build` kind are sent as
+  `placeholders`; the helper adds stub sources only when the build context has nothing
+  but its Dockerfile.
+- Results: at run start the model is computed for the same plan and stored with the run;
+  charts draw measured (solid) and model (dashed) in the same `--series-*` colours.
+  Measured utilisation = peak `docker stats` CPU / (replicas × CPU limit or 1 core).
+  "Max sustainable (measured)" = highest succeeded req/s in a second with < 1% errors,
+  p95 ≤ target and no dropped iterations; shown as "≥" if nothing broke.
+- Helper side (`helper/`, see root CLAUDE.md + README security model): limits are 5,000
+  req/s and 600 s (`HELPER_MAX_RPS` mirrors the first).
 
 ## Canvas performance (hard rule — dragging used to be jerky)
 

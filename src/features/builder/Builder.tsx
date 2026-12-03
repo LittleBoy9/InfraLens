@@ -616,6 +616,7 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
           ) : (
             <LoadPanel
               design={design}
+              files={gen.files}
               cfg={effectiveCfg}
               onCfg={(p) => setCfg((c) => ({ ...c, ...p, entryId: p.entryId ?? effectiveCfg.entryId }))}
               result={result}

@@ -1,10 +1,15 @@
 import { Gauge, Lightbulb, Play, Square, Zap } from 'lucide-react'
+import type { SourceFile } from '../../core/model/build'
 import type { Design } from './design'
 import { loadEntries, type LoadConfig, type LoadResult, type Pattern } from './loadModel'
 import { LineChart, UtilBars } from './charts'
+import { RealConnect, RealResults, RealRunControls } from './RealLoadPanel'
+import { realActions, useRealLoad } from './realLoad'
 
 interface Props {
   design: Design
+  /** generate() output, sent to the local helper for a real test */
+  files: SourceFile[]
   cfg: LoadConfig
   onCfg: (patch: Partial<LoadConfig>) => void
   result: LoadResult | null
@@ -26,7 +31,11 @@ const PATTERNS: { id: Pattern; label: string; hint: string }[] = [
 
 const n0 = (v: number) => Math.round(v).toLocaleString()
 
-export function LoadPanel({ design, cfg, onCfg, result, frame, playing, onRun, onStop, onFindMax, onPick }: Props) {
+const REAL_DURATIONS = [30, 60, 120, 300]
+
+export function LoadPanel({ design, files, cfg, onCfg, result, frame, playing, onRun, onStop, onFindMax, onPick }: Props) {
+  const real = useRealLoad()
+  const isReal = real.mode === 'real'
   const entries = loadEntries(design)
   const name = (id?: string) => design.services.find((s) => s.id === id)?.name ?? '—'
   const shown = result ? Math.min(result.ticks.length, frame + 1) : 0
@@ -35,6 +44,15 @@ export function LoadPanel({ design, cfg, onCfg, result, frame, playing, onRun, o
 
   return (
     <div className="bpanel-body load">
+      <div className="seg rl-mode" role="tablist" aria-label="Load test mode">
+        <button role="tab" aria-selected={!isReal} className={isReal ? '' : 'on'} onClick={() => realActions.setMode('model')} title="Estimate with a queueing model, instantly, in the browser">
+          Simulated
+        </button>
+        <button role="tab" aria-selected={isReal} className={isReal ? 'on' : ''} onClick={() => realActions.setMode('real')} title="Run the stack with Docker and measure it with k6, through a helper on your computer">
+          Real (local helper)
+        </button>
+      </div>
+      {isReal ? <RealConnect /> : null}
       <div className="lcfg">
         <label className="bfield">
           <span className="bfield-l">Traffic enters at</span>
@@ -64,8 +82,12 @@ export function LoadPanel({ design, cfg, onCfg, result, frame, playing, onRun, o
           </label>
           <label className="bfield">
             <span className="bfield-l">Duration</span>
-            <select className="input" value={cfg.durationS} onChange={(e) => onCfg({ durationS: Number(e.target.value) })}>
-              {[60, 120, 300, 600].map((d) => (
+            <select
+              className="input"
+              value={isReal ? real.durationS : cfg.durationS}
+              onChange={(e) => (isReal ? realActions.setDuration(Number(e.target.value)) : onCfg({ durationS: Number(e.target.value) }))}
+            >
+              {(isReal ? REAL_DURATIONS : [60, 120, 300, 600]).map((d) => (
                 <option key={d} value={d}>
                   {d < 120 ? `${d}s` : `${d / 60} min`}
                 </option>
@@ -77,23 +99,29 @@ export function LoadPanel({ design, cfg, onCfg, result, frame, playing, onRun, o
             <input className="input" type="number" min={1} value={cfg.sloMs} onChange={(e) => onCfg({ sloMs: Math.max(1, Number(e.target.value) || 1) })} />
           </label>
         </div>
-        <div className="lbtns">
-          {playing ? (
-            <button className="btn" onClick={onStop}>
-              <Square size={14} /> Stop
+        {isReal ? (
+          <RealRunControls design={design} files={files} cfg={cfg} disabled={!entries.length} />
+        ) : (
+          <div className="lbtns">
+            {playing ? (
+              <button className="btn" onClick={onStop}>
+                <Square size={14} /> Stop
+              </button>
+            ) : (
+              <button className="btn primary" onClick={onRun} disabled={!entries.length}>
+                <Play size={14} /> Run load test
+              </button>
+            )}
+            <button className="btn" onClick={onFindMax} disabled={!entries.length || playing} title="Search for the highest rate that meets the p95 target with < 1% errors">
+              <Zap size={14} /> Find max throughput
             </button>
-          ) : (
-            <button className="btn primary" onClick={onRun} disabled={!entries.length}>
-              <Play size={14} /> Run load test
-            </button>
-          )}
-          <button className="btn" onClick={onFindMax} disabled={!entries.length || playing} title="Search for the highest rate that meets the p95 target with < 1% errors">
-            <Zap size={14} /> Find max throughput
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
-      {!result ? (
+      {isReal ? (
+        <RealResults design={design} files={files} onPick={onPick} />
+      ) : !result ? (
         <div className="lempty">
           <Gauge size={22} />
           <p>

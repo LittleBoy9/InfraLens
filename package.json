@@ -9,10 +9,11 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "lint": "oxlint src",
+    "lint": "oxlint src helper",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "tsc -b && oxlint src && vitest run && vite build"
+    "helper": "node helper/infralens-helper.mjs",
+    "check": "tsc -b && oxlint src helper && vitest run && vite build"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
