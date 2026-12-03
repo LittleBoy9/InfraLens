@@ -42,7 +42,7 @@ const FORMATS: { name: string; ext: string; soon?: boolean }[] = [
   { name: 'Helm', ext: 'Chart.yaml' },
   { name: 'Kustomize', ext: 'kustomization.yaml' },
   { name: 'CloudFormation', ext: 'template.yaml', soon: true },
-  { name: 'GitHub Actions', ext: 'workflows/', soon: true },
+  { name: 'GitHub Actions', ext: '.github/workflows' },
 ]
 
 /** fade sections in as they scroll into view */

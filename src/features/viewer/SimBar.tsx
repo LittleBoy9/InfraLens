@@ -37,9 +37,12 @@ export function SimBar({ project, order, sim, onChange, onClose, onPick }: Props
   const v = project.verbs
   const verb = sim.kind === 'apply' ? v.doing : v.undoing
   const resCount = order.reduce((s, w) => s + w.length, 0)
+  // a pipeline run replays jobs, not infrastructure objects
+  const ci = project.primary === 'github-actions'
+  const unit = (n: number) => (ci ? (n === 1 ? 'job' : 'jobs') : n === 1 ? 'object' : 'objects')
 
   let caption: React.ReactNode
-  if (sim.step < 0) caption = <>Ready: <code>{sim.kind === 'apply' ? v.upCmd : v.downCmd}</code> will handle {resCount} objects in {total} steps. Press play.</>
+  if (sim.step < 0) caption = <>Ready: <code>{sim.kind === 'apply' ? v.upCmd : v.downCmd}</code> will {ci ? 'run' : 'handle'} {resCount} {unit(resCount)} in {total} steps. Press play.</>
   else if (finished)
     caption =
       sim.kind === 'apply' ? (
@@ -49,7 +52,7 @@ export function SimBar({ project, order, sim, onChange, onClose, onPick }: Props
           </>
         ) : (
           <>
-            <b>Done!</b> {resCount} objects ready after {total} steps.
+            <b>Done!</b> {resCount} {unit(resCount)} {ci ? 'finished' : 'ready'} after {total} steps.
           </>
         )
       ) : (
@@ -61,15 +64,19 @@ export function SimBar({ project, order, sim, onChange, onClose, onPick }: Props
     caption = (
       <>
         <b>
-          Step {sim.step + 1}/{total}: {verb} {current.length} {current.length === 1 ? 'object' : 'objects'}
+          Step {sim.step + 1}/{total}: {verb} {current.length} {unit(current.length)}
           {current.length > 1 ? ' in parallel' : ''}.
         </b>{' '}
         {sim.kind === 'apply' && current.some((id) => project.nodes.get(id)?.change)
           ? stepActions(project, current)
           : sim.kind === 'apply'
           ? sim.step === 0
-            ? 'These depend on nothing else, so they go first.'
-            : 'Everything they depend on already exists.'
+            ? ci
+              ? 'These need no other job, so they start first, each on its own runner.'
+              : 'These depend on nothing else, so they go first.'
+            : ci
+              ? 'Every job they need has finished.'
+              : 'Everything they depend on already exists.'
           : 'Nothing remaining depends on these any more.'}
       </>
     )

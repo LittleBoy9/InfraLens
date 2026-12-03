@@ -98,7 +98,8 @@ export function normalize(input: SourceFile[]): SourceFile[] {
   const split = files.map((f) => f.path.split('/'))
   let common = 0
   const minLen = Math.min(...split.map((s) => s.length - 1))
-  while (common < minLen && split.every((s) => s[common] === split[0][common])) common++
+  // `.github` stays: GitHub Actions refer to `./.github/workflows/…` / `./.github/actions/…` from the repo root
+  while (common < minLen && split[0][common] !== '.github' && split.every((s) => s[common] === split[0][common])) common++
   return files
     .map((f, i) => ({ path: split[i].slice(common).join('/'), content: f.content }))
     .sort((a, b) => a.path.localeCompare(b.path))

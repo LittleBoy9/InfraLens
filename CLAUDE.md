@@ -4,10 +4,10 @@ Browser-only tool that turns infrastructure code into an interactive, animated
 architecture diagram. Three modes:
 
 - **Viewer** — upload Terraform/OpenTofu (HCL or a `show -json` plan/state),
-  Docker Compose, Dockerfiles or Kubernetes manifests (files, folder or .zip).
-  See an Easy (architecture) or Detailed (full graph) diagram, click anything
-  for a plain-English explanation, and replay `tofu apply` / `docker compose up`
-  / `docker build` / `kubectl apply` step by step.
+  Docker Compose, Dockerfiles, Kubernetes manifests or GitHub Actions workflows
+  (files, folder or .zip). See an Easy (architecture) or Detailed (full graph)
+  diagram, click anything for a plain-English explanation, and replay `tofu apply`
+  / `docker compose up` / `docker build` / `kubectl apply` / a workflow run step by step.
 - **Builder** — drag-and-drop a Docker Compose stack; it generates a validated
   `compose.yaml`, `.env`, NGINX config and starter Dockerfiles, and runs a
   *simulated* load/throughput test (queueing model) to find bottlenecks.
@@ -239,8 +239,8 @@ and each edge placed in its lowest common ancestor container (done in
 ## Known limitations / roadmap
 
 - Expressions aren't evaluated (`count = var.n` → "×N"); `.tf.json` unsupported.
-- CloudFormation, GitHub Actions — not yet (adapters planned; landing page lists
-  them as "coming soon"). Remote Compose includes (git / OCI / URL) are never fetched:
+- CloudFormation — not yet (adapter planned; landing page lists it as "coming
+  soon"). Remote Compose includes (git / OCI / URL) are never fetched:
   the user adds the file and it maps to the include (`core/adapters/composeRemote.ts`). Helm charts and
   Kustomize are rendered in the browser (`core/render/`), best effort.
 - The builder's load test is a model; *real* numbers need the optional local helper

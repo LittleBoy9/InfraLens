@@ -19,6 +19,10 @@ Every format becomes the same graph of `InfraNode`s:
     `isTerraformFamily(format)` covers both Terraform formats (labels, "read" badge, glue).
   - Kubernetes: `k8s.<namespace>.<Kind>.<name>` (namespace defaults to
     `default`), cluster-scoped kinds `k8s.<Kind>.<name>` (`k8s.Namespace.shop`).
+  - GitHub Actions: `<path>#workflow` (box), `<path>#job.<key>` (job or matrix box),
+    `<path>#job.<key>[i]` (matrix run), `<path>#job.<key>.service.<name>`, `<path>#on.<event>`,
+    `<path>#input.<name>`, `<path>#env.<NAME>`, `<path>#action` (action.yml), shared
+    `gha.secret.<NAME>`, `gha.var.<NAME>`, `gha.uses.<ref>` (reusable workflow not uploaded).
   - Use `nodeLabel(project, id)` / `displayAddr(id)` for anything shown to users.
 - `kind` — `resource | data | module | variable | local | output | provider`.
   The UI keys off kind: resources/modules are cards, variable/local/output/provider
@@ -54,6 +58,10 @@ Every format becomes the same graph of `InfraNode`s:
    kubeconfig `kind: Config` and tool configs — `isKubernetesYaml`. `Chart.yaml`,
    kustomization files and chart templates (`templates/*.tpl`, `templates/*.yaml` with
    `{{ }}`) are claimed as Kubernetes so uploads of only a chart / overlay are accepted).
+   GitHub Actions (`isGithubActionsYaml`, checked first): top-level `on:` + `jobs:` under
+   `.github|.gitea|.forgejo/workflows/`, or anywhere with `runs-on:` / `uses:` and no
+   `apiVersion/kind/services/stages/Resources`; `action.yml|yaml` with `runs:`.
+   `lib/files.ts` `normalize` never strips a shared `.github` folder (refs are repo-relative).
 2. Strips a UTF-8 BOM, runs adapters (each wrapped in try/catch: an adapter
    exception becomes `project.errors` entries, never a crash; Dockerfiles run
    per file), merges nodes, drops deps to missing nodes.
@@ -150,6 +158,24 @@ All return `AdapterResult { nodes, errors, unresolved, providers?, rootDir?, roo
   `last-applied-configuration` annotation are redacted in attributes and listed
   in `maskLines`. Kind descriptions/icons: `k8sKindInfo` in `catalog.ts`;
   database-ish images reuse Compose's `SERVICE_KINDS`.
+- `githubActions.ts` — all workflows + `action.yml` files in one run (`readGhaFiles` is the
+  line-accurate parse the checks reuse). A workflow is a `module` box (`expanded`, so jobs
+  nest in both views) whose deps are its trigger pills (Detailed only); `workflow_run` makes
+  the trigger depend on the other workflow's box, so its jobs wait for all of those.
+  `needs` → dep `needs`; `needs.X.outputs.Y` → extra dep `outputs.Y`; `${{ secrets/vars/
+  inputs/env }}` (and `$NAME` of workflow env in scripts) → pills, via = setting or
+  `step N · name`. Matrix (`expandMatrix`, GitHub include/exclude rules): 2–12 combinations
+  → the job becomes a `module` box of `Matrix run` nodes (implicit, same lines), more or an
+  expression → one job with `count`. Services → `creatable:false` cards the job depends on.
+  Job `uses:` → the uploaded workflow's box (path from the repo root, else unique basename)
+  or a `gha.uses.*` external card; a reusable workflow whose only trigger is `workflow_call`
+  and that has exactly one caller gets `applyAfter` = the caller's needs, so the replay runs
+  it inside the call. Step `uses: ./dir` → the action.yml (exact, else unique folder suffix).
+  Steps are `blocks` of type `step` (attributes `uses`, `run` (line = script start), `if`,
+  `with.*`, `env.*`) — the details panel lists them (`features/viewer/StepsSection.tsx`), diff
+  compares them. Secret-looking literals and token-shaped strings are masked (`maskLines`,
+  also copied onto the box/action node that shows the whole file). Verbs: `Run workflow`, no
+  reverse run. Plain-English action / trigger / cron text: `githubActionsCatalog.ts`.
 - `tfplan.ts` — `tofu show -json` of a plan (`planned_values` / `resource_changes`) or a
   state (`values.root_module`). `detectFormat` sniffs `.json` content (`looksLikePlanJson`;
   `.tf.json` is not this and stays unsupported); `WANTED_FILE` reads `.json` except known
@@ -285,7 +311,7 @@ Static security / best-practice hints: `runChecks(project) → Finding[]`
 plus `issuesByNode` / `countBySeverity` for the UI.
 
 - Rules are data: `{ id, format, severity, title, why, fix, check(project) → Hit[] }`
-  in `terraform.ts`, `compose.ts`, `dockerfile.ts`, `kubernetes.ts`; a `Hit` may override any text
+  in `terraform.ts`, `compose.ts`, `dockerfile.ts`, `kubernetes.ts`, `githubActions.ts`; a `Hit` may override any text
   or the severity (e.g. port 22 = high, 8080 = medium). `runChecks` skips rules
   whose format isn't present and swallows a rule's exception.
 - **Only literal values fire.** Expressions/references (`var.x`, `${VAR}`, `$ARG`)
@@ -295,6 +321,11 @@ plus `issuesByNode` / `countBySeverity` for the UI.
   adapter's ids. Kubernetes: `k8sObjects` (per document, `kind: List` items,
   Helm templates and `renderInputs` skipped, rendered files read) and pod-spec helpers per workload kind; a container's
   `securityContext` wins over the pod's; `$(VAR)` env values are references.
+- GitHub Actions rules re-read files with `readGhaFiles` and attach to the job (or matrix box),
+  workflow box or action node. Severity choices are documented at the top of
+  `checks/githubActions.ts` (GitHub's own `actions/*` / `github/*` actions and local ones are
+  never flagged as unpinned; service-container passwords are not "secrets in the file").
+  Tests: `checks/githubActions.test.ts`.
 - Secret detection (`secrets.ts`) builds on `looksSecret` but is stricter
   (`auth`-only names and metadata like `password_length`, `*_FILE` don't count).
 - Attach a finding to the node the user sees: e.g. an `aws_s3_bucket_acl` hit
