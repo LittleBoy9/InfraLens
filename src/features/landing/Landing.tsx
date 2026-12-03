@@ -161,7 +161,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
         <div className="lp-grid-bg" aria-hidden />
         <div className="lp-wrap">
           <button className="lp-eyebrow reveal" onClick={onBuild} data-preload="builder">
-            <span className="lp-eyebrow-tag">New</span> Visual Compose builder with load testing <ArrowRight size={13} />
+            <span className="lp-eyebrow-tag">New</span> Builder for Docker Compose and Terraform on AWS <ArrowRight size={13} />
           </button>
           <h1 className="lp-h1 reveal">
             Understand your infrastructure
@@ -169,7 +169,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
             <span className="lp-h1-dim">before you ship it.</span>
           </h1>
           <p className="lp-lead reveal">
-            InfraLens turns Terraform, OpenTofu, Docker Compose, Dockerfiles and Kubernetes manifests into an interactive architecture diagram, replays exactly how it deploys, and stress-tests it. All in your browser.
+            InfraLens turns Terraform, Docker Compose, Kubernetes, Helm, CloudFormation and GitHub Actions into an interactive architecture diagram, replays exactly how it deploys, and flags what's risky. All in your browser.
           </p>
           <div className="lp-ctas reveal">
             <button className="btn primary lg" onClick={() => go('upload')}>
@@ -186,7 +186,7 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
             <span>
               <ShieldCheck size={13} /> No sign-up
             </span>
-            <span className="mono">tf · tofu · compose · Dockerfile · k8s</span>
+            <span className="mono">tf · compose · k8s · helm · cfn · actions</span>
           </div>
           <div className="lp-demo reveal">
             <HeroDemo />
