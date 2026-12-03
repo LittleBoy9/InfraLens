@@ -189,7 +189,9 @@ and each edge placed in its lowest common ancestor container (done in
 ## Performance rules
 
 - Viewer: `Diagram` keeps nodes in `useNodesState`; layout runs only when the
-  view or direction changes.
+  view or direction changes. ELK runs in Web Workers (`viewer/diagram/layoutWorker.ts`:
+  elkjs's `elk-worker.min.js` via `?url`, one worker per direction for AUTO, a new
+  run terminates busy stale workers, falls back to in-thread ELK if a worker fails).
 - Builder canvas: see `src/features/builder/CLAUDE.md` — positions live in the
   memoised `Canvas`, are committed on drag stop, and generation/validation are
   keyed on content (not positions). Breaking this made dragging visibly jerky.
@@ -201,7 +203,8 @@ and each edge placed in its lowest common ancestor container (done in
   `builder/download.ts`. Screen switches in `App.tsx` run in `startTransition`, so the
   old screen stays up with a top progress bar while a chunk loads. Elements with
   `data-preload="viewer|builder"` on the landing page warm the chunk on hover/focus/drag.
-  ELK has its own `elk` chunk (`vite.config.ts`); don't add a manual group for a
+  The in-thread ELK has its own `elk` chunk (`vite.config.ts`), fetched only if the
+  layout worker fails; its group test ends in `\.js$` so the `?url` import stays out. Don't add a manual group for a
   React-dependent package such as `@xyflow` — it absorbs React into the landing imports.
 
 ## Testing notes
@@ -224,6 +227,6 @@ and each edge placed in its lowest common ancestor container (done in
 - The builder's load test is a model; *real* numbers need the optional local helper
   (Docker + k6). Its placeholder servers stand in for app code the builder doesn't
   have, so it measures proxy / network / container limits, not the user's app.
-- ELK alone is ~1.4 MB minified (only loaded with the viewer); a Web Worker build of
-  ELK would keep layout off the main thread too.
+- ELK is ~1.5 MB minified (the worker script, loaded with the viewer); very large
+  Detailed graphs still take seconds to lay out, just off the main thread.
 - Builder only targets Docker Compose; Terraform-for-AWS builder is a possible next step.

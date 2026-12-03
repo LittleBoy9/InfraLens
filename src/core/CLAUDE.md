@@ -171,6 +171,11 @@ entries for common AWS/Azure/GCP/K8s types, regex `RULES` for the long tail
 - Layout: ELK layered with `INCLUDE_CHILDREN`; edges placed in their LCA
   container; `layoutBest('AUTO')` lays out both directions and keeps the one
   that fits the canvas at a larger zoom (DOWN must win by >10%).
+- Engine: `layoutView`/`layoutBest` take an optional `ElkEngine` per direction and
+  an `AbortSignal`. The default `inThreadElk` dynamic-imports `elk.bundled.js` on
+  first use (Node/tests, fallback). The viewer passes Web Worker engines
+  (`features/viewer/diagram/layoutWorker.ts`). Once the signal is aborted a failed
+  layout rethrows instead of warning and retrying flat.
 
 ## Diff (`model/diff.ts`)
 
@@ -198,8 +203,19 @@ Diagram-as-code from a `ViewGraph` (what's on screen, Easy or Detailed):
   ELK); containers are `swimlane` cells and children are parented to them.
   Labels are HTML (`html=1`): HTML-escape the text, then XML-escape the attribute.
 - Ids come from `safeIds` (`n_<sanitised>`, unique); output order is sorted by id
-  so re-exports diff cleanly. Image export (PNG/SVG) lives in the viewer
-  (`Diagram` handle `capture()` + `features/viewer/exportDiagram.ts`).
+  so re-exports diff cleanly.
+- `svg.ts` → standalone vector SVG (`toVectorSvg`): real `<rect>/<text>/<path>`, no
+  foreignObject or external refs, so it opens as editable shapes in Inkscape /
+  Illustrator / Figma (tens of kB instead of MBs). Takes the same relative positions
+  as draw.io (converted to absolute, parents first) plus the layout direction; edges
+  are React Flow's bezier (`getBezierPath`, curvature 0.3) ported here, attached 2 px
+  outside the box like the canvas handles — keep it in sync with `diagram/edges.tsx`.
+  Card geometry mirrors `.tnode` / `.tcontainer` in `app.css`. The viewer passes the
+  theme's resolved tokens (`palette`, default = light), a canvas text measurer and the
+  icon shapes read from the rendered lucide `<svg>`s (tags/attributes allowlisted).
+  Transient states (selection, sim, diff, security badges) are not exported.
+- PNG / Copy PNG are raster captures in the viewer (`Diagram` handle `capture()` +
+  html-to-image in `features/viewer/exportDiagram.ts`).
 
 ## Checks (`checks/`)
 

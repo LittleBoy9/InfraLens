@@ -9,16 +9,18 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
-        // The viewer and builder are lazy (src/screens.ts). ELK gets a stable chunk of its own so
-        // it caches across deploys and downloads in parallel with the viewer code. (Don't add
-        // groups for packages React-dependent code shares, e.g. @xyflow: the group then absorbs
-        // React and drags itself into the landing chunk's imports.)
+        // The viewer and builder are lazy (src/screens.ts). Layout runs in a Web Worker
+        // (elk-worker.min.js, emitted as-is via `?url`); the in-thread ELK is a dynamic import
+        // only used as a fallback, in a stable chunk of its own. The `$` keeps the `?url` module
+        // (just the worker's URL) out of that chunk, or the viewer would import it statically.
+        // (Don't add groups for packages React-dependent code shares, e.g. @xyflow: the group then
+        // absorbs React and drags itself into the landing chunk's imports.)
         codeSplitting: {
-          groups: [{ name: 'elk', test: /[\\/]node_modules[\\/]elkjs[\\/]/ }],
+          groups: [{ name: 'elk', test: /[\\/]node_modules[\\/]elkjs[\\/].*\.js$/ }],
         },
       },
     },
-    // ELK alone is ~1.4 MB minified and can't be split further; it only loads with the viewer.
+    // ELK alone is ~1.4 MB minified and can't be split further; the viewer only loads it if the worker fails.
     chunkSizeWarningLimit: 1500,
   },
   test: {
