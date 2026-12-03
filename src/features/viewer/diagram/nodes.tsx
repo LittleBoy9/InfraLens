@@ -2,7 +2,7 @@ import { memo } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { Check, Loader2, X } from 'lucide-react'
 import { Icon } from '../../../components/Icon'
-import { isTerraformFamily, type InfraNode } from '../../../core/model/build'
+import { isTerraformFamily, isTfModule, type InfraNode } from '../../../core/model/build'
 import type { DiffStatus } from '../../../core/model/diff'
 import { isRemoval } from '../../../core/model/change'
 import { ChangeBadge } from '../ChangeBadge'
@@ -121,7 +121,7 @@ export const ResourceNode = memo(function ResourceNode({ id, data }: NodeProps<T
           {n.kind === 'data' ? <span className="nbadge data">{isTerraformFamily(n.format) ? 'read' : 'pull'}</span> : null}
         </div>
         <div className="tnode-type" title={n.type}>
-          {mode === 'easy' ? (n.kind === 'module' ? `module · ${shortSrc(n.source)}` : n.friendly) : n.kind === 'module' ? shortSrc(n.source) : n.type}
+          {mode === 'easy' ? (isTfModule(n) ? `module · ${shortSrc(n.source)}` : n.friendly) : isTfModule(n) ? shortSrc(n.source) : n.type}
         </div>
       </div>
       {issues ? <IssueBadge issues={issues} /> : null}
@@ -149,7 +149,7 @@ export const ContainerNode = memo(function ContainerNode({ id, data }: NodeProps
           <Icon name={n.icon} size={14} />
         </span>
         <span className="tcontainer-name">{n.name}</span>
-        <span className="tcontainer-type">{isModule ? `module · ${shortSrc(n.source)}` : n.friendly}</span>
+        <span className="tcontainer-type">{isTfModule(n) ? `module · ${shortSrc(n.source)}` : n.friendly}</span>
         {countBadge(n)}
         {issues ? <IssueBadge issues={issues} /> : null}
         <StatusMark s={status} kind={simKind} />

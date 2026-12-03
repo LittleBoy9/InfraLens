@@ -1869,3 +1869,67 @@ select.srcpanel-file {
   line-height: 1.5;
   color: var(--text-2);
 }
+
+/* ---------- GitHub Actions: job steps in the details panel */
+.gha-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gha-step {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.gha-step.flagged {
+  border-color: var(--warn);
+}
+.gha-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.gha-step-n {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  background: var(--panel-3);
+  color: var(--text-2);
+}
+.gha-step-name {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+.gha-step-if {
+  font-size: 11.5px;
+}
+.gha-step-uses code {
+  font-size: 12px;
+  word-break: break-all;
+}
+.gha-step-uses p {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+.gha-pin {
+  font-size: 11px;
+}
+.gha-step .code {
+  margin: 0;
+}

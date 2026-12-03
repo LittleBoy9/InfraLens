@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Eye, FileCode, FileDiff, Footprints, Info, Layers, Radar, X } from 'lucide-react'
+import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Eye, FileCode, FileDiff, Footprints, Info, Layers, ListOrdered, Radar, X } from 'lucide-react'
 import { FORMAT_LABEL, nodeLabel, isCreatable, isTerraformFamily, type Project, type InfraNode } from '../../core/model/build'
 import { ACTION_LABEL, planSummary, planSummaryText, type PlannedChange } from '../../core/model/change'
 import { ChangeBadge } from './ChangeBadge'
@@ -11,6 +11,7 @@ import { maskSnippet } from '../../core/model/mask'
 import { kindColor } from './diagram/kindColor'
 import type { Finding } from '../../core/checks'
 import { IssuesOverview, NodeIssuesSection } from './Issues'
+import { StepsSection } from './StepsSection'
 
 interface Props {
   project: Project
@@ -101,6 +102,8 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
   const totalSteps = project.waves.length
   const color = kindColor(node)
   const hidden = !visibleIds.has(node.id)
+  const steps = node.blocks.filter((b) => b.type === 'step' && node.format === 'github-actions')
+  const blocks = node.blocks.filter((b) => !steps.includes(b))
   const attrs = node.attributes.filter((a) => !['description', 'type', 'sensitive', 'source', 'version'].includes(a.name) || node.kind === 'resource')
 
   return (
@@ -132,6 +135,10 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
         {node.count && node.format === 'terraform' ? (
           <p className="muted">
             <Layers size={12} /> Created <b>{/^\d+$/.test(node.count.trim()) ? `${node.count.trim()} times` : 'multiple times'}</b> because of <code>count = {node.count}</code>.
+          </p>
+        ) : node.count && node.format === 'github-actions' ? (
+          <p className="muted">
+            <Layers size={12} /> Runs <b>{/^\d+$/.test(node.count) ? `${node.count} times` : 'several times'}</b>, once per matrix combination.
           </p>
         ) : node.count ? (
           <p className="muted">
@@ -187,11 +194,11 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
         ) : null}
         {node.modulePath.length ? (
           <div>
-            <span>Inside module</span>
-            <b className="mono">{node.modulePath.map((m) => m.replace(/.*module\./, '')).join(' › ')}</b>
+            <span>{isTerraformFamily(node.format) ? 'Inside module' : 'Inside'}</span>
+            <b className="mono">{node.modulePath.map((m) => (isTerraformFamily(node.format) ? m.replace(/.*module\./, '') : (project.nodes.get(m)?.name ?? m))).join(' › ')}</b>
           </div>
         ) : null}
-        {node.kind === 'module' ? (
+        {node.kind === 'module' && (isTerraformFamily(node.format) || node.source) ? (
           <div>
             <span>Source</span>
             <b className="mono">{node.source || '—'}</b>
@@ -270,7 +277,7 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
                 </div>
               )
             })}
-            {node.blocks.map((b, i) => (
+            {blocks.map((b, i) => (
               <div key={'b' + i} className="attr-row">
                 <span className="attr-k mono">{b.type === 'dynamic' ? `dynamic "${b.labels[0]}"` : b.type}</span>
                 <span className="attr-v muted">{`{ ${b.attributes.length} settings${b.blocks.length ? `, ${b.blocks.length} blocks` : ''} }`}</span>
@@ -279,6 +286,8 @@ function NodeDetails({ project, node, onPick, onClose, visibleIds, onShowDetaile
           </div>
         </section>
       ) : null}
+
+      {steps.length ? <StepsSection steps={steps} issueLines={issueLines} icon={<ListOrdered size={14} />} /> : null}
 
       {snippet ? (
         <section>
@@ -464,7 +473,7 @@ function Overview({ project, onPick, onStartSim, findings, hideLow, onToggleLow 
         </h4>
         <p className="muted">{stateOnly ? ORDER_TEXT.terraform : ORDER_TEXT[project.primary]}</p>
         <button className="btn primary full" onClick={onStartSim}>
-          ▶ Watch it build, step by step
+          {project.primary === 'github-actions' ? '▶ Watch a run, job by job' : '▶ Watch it build, step by step'}
         </button>
         <ol className="wave-list">
           {project.waves.map((w, i) => (
@@ -556,6 +565,8 @@ const ORDER_TEXT: Record<Project['primary'], string> = {
   dockerfile: 'BuildKit builds a stage once the stages it uses are done, and builds independent stages in parallel.',
   tfplan:
     'Applying the saved plan: only objects that change are steps. Creates, updates and replacements wait for what they use; a delete waits until everything that used the object has changed or gone, so deletions run in reverse dependency order. Items in the same step run in parallel. (Real Terraform starts each operation as soon as it may, so treat the steps as order, not timing.)',
+  'github-actions':
+    'A run starts every job that needs nothing at once, each on its own runner; a job with needs: waits until those jobs have finished (a matrix job waits for all of its combinations). A job that calls a reusable workflow finishes when the jobs inside it have.',
   kubernetes: 'kubectl apply sends every object at once and the cluster reconciles them; the steps show a safe order: namespaces, then config, secrets and accounts, then workloads, then the Services, Ingresses and autoscalers that point at them.',
 }
 
