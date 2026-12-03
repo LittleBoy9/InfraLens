@@ -13,6 +13,7 @@ import { looksSecret, type AdapterResult, type Dep, type InfraNode, type SourceF
 import type { Category } from '../model/catalog'
 import type { HclAttribute } from '../parser/hcl'
 import { asArray, asMap, dirOf, joinPath, mergeService, rebaseService } from './composeMerge'
+import { expectedPath, findProvided, isRemoteRef, KIND_TEXT, parseRemoteRef, REMOTE_INCLUDE_TYPE, type RemoteInclude, type RemoteRef } from './composeRemote'
 
 interface Options {
   envFiles: SourceFile[]
@@ -71,8 +72,12 @@ interface IncludeEntry {
   paths: string[]
   projectDir?: string
   envFiles?: string[]
-  remote?: string
+  /** remote references in `path` that have no file yet (the entry is skipped) */
+  missing: RemoteRef[]
+  /** remote references in `path` that resolved to a project file */
+  mapped: { ref: RemoteRef; path: string }[]
   line: number
+  endLine: number
 }
 
 /** one Compose load: the directory relative paths resolve against, the env it interpolates with, and its place in the include tree */
@@ -99,6 +104,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
   const nodes = new Map<string, InfraNode>()
   const errors: AdapterResult['errors'] = []
   const unresolved: AdapterResult['unresolved'] = []
+  const remotes: RemoteInclude[] = []
 
   // everything include: / extends.file / env_file may point at
   const byPath = new Map<string, SourceFile>()
@@ -118,6 +124,23 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
     return l
   }
 
+  // ---- remote include / extends sources: never downloaded, resolved to a provided or uploaded copy
+  const remoteCache = new Map<string, { ref: RemoteRef; mapped?: string }>()
+  const resolveRemote = (raw: string) => {
+    let hit = remoteCache.get(raw)
+    if (!hit) {
+      const ref = parseRemoteRef(raw)!
+      hit = { ref, mapped: findProvided(ref, byPath.keys()) }
+      remoteCache.set(raw, hit)
+    }
+    return hit
+  }
+  /** upload path a compose file refers to (`dir`-relative local path or a mapped remote one) */
+  const localOf = (dir: string, p: string) => (isRemoteRef(p) ? resolveRemote(p).mapped : joinPath(dir, p))
+  const noteRemote = (r: RemoteInclude) => {
+    if (!remotes.some((x) => x.file === r.file && x.line === r.line && x.ref.raw === r.ref.raw)) remotes.push(r)
+  }
+
   // ---- include: (short form `- path`, long form `- path: … project_directory: … env_file: …`)
   const includesOf = (l: Loaded): IncludeEntry[] => {
     const dir = dirOf(l.file.path)
@@ -132,19 +155,34 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       if (entry === null || entry === undefined) return
       const r = (items[i] as Range | undefined)?.range
       const line = r ? l.lc.linePos(r[0]).line : keyLine
+      const end = r ? l.lc.linePos(r[1]) : undefined
+      const endLine = end ? Math.max(line, end.col === 1 ? end.line - 1 : end.line) : line
       const item = typeof entry === 'string' ? { path: entry } : asMap<unknown>(entry)
       const paths = asArray(item.path).map(String)
       if (!paths.length) return
-      const remote = paths.find((p) => /^([a-z][\w+.-]*:\/\/|git@)/i.test(p))
-      if (remote) {
-        out.push({ paths: [], remote, line })
-        return
+      const missing: RemoteRef[] = []
+      const mappedRefs: IncludeEntry['mapped'] = []
+      const local: string[] = []
+      for (const p of paths) {
+        if (!isRemoteRef(p)) local.push(joinPath(dir, p))
+        else {
+          const { ref, mapped } = resolveRemote(p)
+          if (mapped) {
+            local.push(mapped)
+            mappedRefs.push({ ref, path: mapped })
+          } else missing.push(ref)
+        }
       }
+      // a remote project directory has no local meaning; the mapped copy's folder stands in for it
+      const projectDir = typeof item.project_directory === 'string' && !isRemoteRef(item.project_directory) ? joinPath(dir, item.project_directory) : undefined
       out.push({
-        paths: paths.map((p) => joinPath(dir, p)),
-        projectDir: typeof item.project_directory === 'string' ? joinPath(dir, item.project_directory) : undefined,
+        paths: missing.length ? [] : local,
+        projectDir,
         envFiles: item.env_file !== undefined && item.env_file !== null ? asArray(item.env_file).map((e) => joinPath(dir, String(e))) : undefined,
+        missing,
+        mapped: mappedRefs,
         line,
+        endLine,
       })
     })
     return out
@@ -167,7 +205,8 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
           ...includesOf(l).flatMap((e) => e.paths),
           ...Object.values(asMap<unknown>(l.js.services)).flatMap((s) => {
             const f = extendsSpec(s).file
-            return f ? [joinPath(dirOf(path), f)] : []
+            const local = f ? localOf(dirOf(path), f) : undefined
+            return local ? [local] : []
           }),
         ]
       : []
@@ -237,17 +276,76 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
     return false
   }
 
+  // ---- placeholder card for a remote source the user hasn't provided yet
+  /** compose files that are a provided / uploaded copy of a remote source → that source */
+  const mappedFrom = new Map<string, RemoteRef>()
+  /** placeholder ids per project prefix, so depends_on on a service it would define can point at it */
+  const placeholders = new Map<string, Set<string>>()
+  const remoteNode = (P: string, ref: RemoteRef, file: string, line: number, endLine: number, via: 'include' | 'extends') => {
+    const id = `${P}remote.${`${ref.root.slice(ref.root.indexOf('/') + 1)}/${ref.path}`.replace(/\/+$/, '').replace(/\//g, ':')}`
+    if (via === 'include') (placeholders.get(P) ?? placeholders.set(P, new Set()).get(P)!).add(id)
+    const existing = nodes.get(id)
+    if (existing) return id
+    const what = ref.kind === 'git' ? 'a Git repository' : ref.kind === 'oci' ? 'an OCI artifact in a registry' : 'a file on the internet'
+    const where = ref.kind === 'git' ? `${ref.path ? `${ref.path} in ` : ''}${ref.host}/${ref.repo}${ref.ref ? ` at ${ref.ref}` : ''}` : ref.label
+    nodes.set(id, {
+      id,
+      format: 'compose',
+      kind: 'resource',
+      type: REMOTE_INCLUDE_TYPE,
+      name: ref.label,
+      file,
+      line,
+      endLine,
+      modulePath: [],
+      attributes: [
+        { name: via === 'include' ? 'include' : 'extends.file', expr: JSON.stringify(ref.raw), line },
+        { name: 'source', expr: JSON.stringify(KIND_TEXT[ref.kind]), line },
+        { name: 'expected at', expr: JSON.stringify(expectedPath(ref)), line },
+      ],
+      blocks: [],
+      deps: [],
+      category: 'other',
+      friendly: `Remote ${via} · ${KIND_TEXT[ref.kind]} · not downloaded`,
+      description: `This ${via === 'include' ? 'include' : 'extends'} points at ${what} (${where}). docker compose would download it when the project starts. InfraLens doesn't download remote includes — that would send requests to third parties. Add the file and it will be used.`,
+      icon: ref.kind === 'git' ? 'GitBranch' : ref.kind === 'oci' ? 'Package' : 'Globe',
+      provider: 'docker',
+      kindLabel: 'Remote include',
+      creatable: false,
+      easy: true,
+      notes: [
+        via === 'include'
+          ? 'Until its file is added, the services, networks and volumes it defines are missing from the diagram.'
+          : 'Until its file is added, the settings this service inherits from it are missing.',
+      ],
+    })
+    return id
+  }
+  /** service node id → placeholder of the remote extends.file it could not read */
+  const extendsRemote = new Map<string, { id: string; service: string }>()
+
   // ---- extends: { service, file? } / extends: name → base config merged in (chains followed, cycles reported)
   const resolveExtends = (
     path: string,
     svc: Record<string, unknown>,
     targetDir: string,
     stack: string[],
-    at: { id: string; file: string; line: number },
+    at: { id: string; file: string; line: number; P: string },
   ): { svc: Record<string, unknown>; chain: string[]; inherited: string[] } | undefined => {
     const spec = extendsSpec(svc)
     if (!spec.service) return undefined
-    const basePath = spec.file ? joinPath(dirOf(path), spec.file) : path
+    if (spec.file && isRemoteRef(spec.file)) {
+      const { ref, mapped } = resolveRemote(spec.file)
+      if (!mapped) {
+        const id = remoteNode(at.P, ref, at.file, at.line, at.line, 'extends')
+        extendsRemote.set(at.id, { id, service: spec.service })
+        noteRemote({ ref, via: 'extends', file: at.file, line: at.line, nodeId: id })
+        return undefined
+      }
+      noteRemote({ ref, via: 'extends', file: at.file, line: at.line, mapped })
+      mappedFrom.set(mapped, ref)
+    }
+    const basePath = spec.file ? (localOf(dirOf(path), spec.file) ?? path) : path
     const key = `${basePath}#${spec.service}`
     if (stack.includes(key)) {
       errors.push({ file: at.file, line: at.line, message: `extends cycle: ${[...stack, key].join(' → ')}` })
@@ -275,8 +373,13 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
     if (!l) return
     // included projects load first; their resources join this one
     for (const inc of includesOf(l)) {
-      if (inc.remote) {
-        unresolved.push({ from: path, ref: `include ${inc.remote}: remote includes are not fetched` })
+      for (const m of inc.mapped) {
+        noteRemote({ ref: m.ref, via: 'include', file: path, line: inc.line, mapped: m.path })
+        mappedFrom.set(m.path, m.ref)
+      }
+      if (inc.missing.length) {
+        // not downloaded: a placeholder card stands in for the whole entry until its file is added
+        for (const ref of inc.missing) noteRemote({ ref, via: 'include', file: path, line: inc.line, nodeId: remoteNode(ctx.P, ref, path, inc.line, inc.endLine, 'include') })
         continue
       }
       const dir = inc.projectDir ?? dirOf(inc.paths[0])
@@ -445,7 +548,7 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
       const id = `${P}service.${name}`
       // extends: merge the base service in; inherited settings point at the `extends:` line
       const extLine = lineIn(svcAst, 'extends', sp.line)
-      const ext = own.extends !== undefined && own.extends !== null ? resolveExtends(f.path, own, dir, [`${f.path}#${name}`], { id, file: f.path, line: extLine }) : undefined
+      const ext = own.extends !== undefined && own.extends !== null ? resolveExtends(f.path, own, dir, [`${f.path}#${name}`], { id, file: f.path, line: extLine, P }) : undefined
       const svc = ext?.svc ?? own
       if (!claim(id, `services.${name}`, svc, cur, f.path, sp.line)) continue
       const image = typeof svc.image === 'string' ? svc.image : undefined
@@ -473,6 +576,13 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
         const via = ext.chain.length > 1 ? `, which extends ${ext.chain.slice(1).join(' → ')}` : ''
         notes.push(`Inherits ${ext.inherited.length ? ext.inherited.join(', ') : 'settings'} from extends ${ext.chain[0]}${via}; its own settings override or add to them.`)
       }
+      const missingBase = extendsRemote.get(id)
+      if (missingBase) {
+        addDep(n, { target: missingBase.id, via: `extends ${missingBase.service}`, explicit: false })
+        notes.push(`Extends "${missingBase.service}" from a remote file that InfraLens doesn't download, so the settings it inherits are not shown. Add that file to see them.`)
+      }
+      const remoteSrc = mappedFrom.get(f.path)
+      if (remoteSrc) notes.push(`Comes from the remote source ${remoteSrc.label}, read from ${f.path} (a copy you added; InfraLens never downloads it).`)
 
       // depends_on: start order (with health conditions)
       const dependsOn = svc.depends_on
@@ -610,5 +720,20 @@ export function composeAdapter(files: SourceFile[], opts: Options): AdapterResul
     for (const f of group) loadFile(f.path, { P, dir, env, envLabel: '.env', chain: [g, seq++] }, [f.path])
   }
 
-  return { nodes: [...nodes.values()], errors, unresolved }
+  // depends_on a service no file defines, while exactly one remote include of that project is missing:
+  // it most likely comes from there, so point the edge at the placeholder instead of dropping it
+  for (const [P, ids] of placeholders) {
+    if (ids.size !== 1) continue
+    const [ph] = ids
+    for (const n of nodes.values()) {
+      if (!n.id.startsWith(`${P}service.`)) continue
+      n.deps = n.deps.map((d) => {
+        if (!d.target.startsWith(`${P}service.`) || nodes.has(d.target)) return d
+        n.notes = [...(n.notes ?? []), `"${d.target.slice(P.length + 8)}" is not defined in the files you have; it is probably defined by the remote include ${nodes.get(ph)!.name}.`]
+        return { ...d, target: ph, via: `${d.via} ${d.target.slice(P.length + 8)}` }
+      })
+    }
+  }
+
+  return { nodes: [...nodes.values()], errors, unresolved, remoteIncludes: remotes }
 }

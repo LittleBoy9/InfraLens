@@ -4,6 +4,7 @@ import {
 } from './share'
 import { awsSample } from '../samples/aws'
 import { MAX_BYTES } from './files'
+import { buildProject } from '../core/model/build'
 
 /** deflate-raw + base64url of arbitrary JSON, to forge links */
 async function forge(kind: string, value: unknown, version = 1) {
@@ -35,6 +36,18 @@ describe('share links', () => {
       { path: 'compose.yaml', content: '﻿services:\n  web:\n    image: nginx\n' },
     ]
     expect((await roundTrip({ name: 'Ωmega', files, mode: 'easy' })).files).toEqual(files)
+  })
+
+  it('round-trips files provided for remote Compose includes, which still resolve after decoding', async () => {
+    const files = [
+      { path: 'compose.yaml', content: 'include:\n  - https://github.com/acme/shared.git#main:db/compose.yaml\nservices:\n  api:\n    image: node\n' },
+      { path: '.remote/github.com/acme/shared@main/db/compose.yaml', content: 'services:\n  db:\n    image: postgres\n' },
+    ]
+    const back = await roundTrip({ name: 'remote', files, mode: 'easy' })
+    expect(back.files).toEqual(files)
+    const project = buildProject(back.files)
+    expect(project.nodes.has('service.db')).toBe(true)
+    expect(project.remoteIncludes.map((r) => r.mapped)).toEqual(['.remote/github.com/acme/shared@main/db/compose.yaml'])
   })
 
   it('round-trips an empty project and omits an unset root', async () => {
