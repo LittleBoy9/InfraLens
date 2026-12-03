@@ -10,13 +10,15 @@ import { Icon } from '../../components/Icon'
 import { EdgeMarkers } from '../../components/EdgeMarkers'
 import { prefersReducedMotion } from '../../components/useReducedMotion'
 import { CATEGORIES } from '../../core/model/catalog'
-import { ensureSecrets, generate, newService, starterDesign, uid, type Design, type Link, type Service } from './design'
-import { validate, type Severity } from './validate'
+import { uid, type Design, type Link, type Service, type TargetId } from './design'
+import type { Severity } from './validate'
 import { defaultEntryId, findCapacity, runLoadTest, type LoadConfig, type LoadResult } from './loadModel'
-import { TEMPLATES, templateById } from './templates'
+import { templateById } from './templates'
 import { BuilderContext, type BuilderCtx, type LinkEdge, type SvcNode } from './context'
 import { LinkEdgeView, ServiceNode } from './builderNodes'
 import { FilesPanel, Inspector, ProblemsPanel } from './panels'
+import { AwsInspector } from './aws/AwsPanels'
+import { migrateStored, TARGET_STORE, TARGETS, targetOf } from './targets'
 import { downloadZip } from './download'
 import { LoadPanel } from './LoadPanel'
 import { ShareButton } from '../../components/ShareButton'
@@ -24,7 +26,6 @@ import { encodeDesign, linkFor } from '../../lib/share'
 import { designForShare } from './shareDesign'
 import './builder.css'
 
-const STORE = 'infralens-builder-v1'
 const DRAG_TYPE = 'application/x-infralens-template'
 
 type Sel = { type: 'svc' | 'link'; id: string } | null
@@ -141,17 +142,34 @@ const Canvas = memo(function Canvas({ services, sel, edges, ctx, theme, onPick, 
   )
 })
 
-function loadDesign(): Design {
+/** the target the user last worked on (Compose for everyone who used the builder before targets) */
+function lastTarget(): TargetId {
   try {
-    const raw = localStorage.getItem(STORE)
-    if (raw) {
-      const d = JSON.parse(raw) as Design
-      if (Array.isArray(d.services) && Array.isArray(d.links)) return ensureSecrets({ ...d, secrets: d.secrets ?? {} })
-    }
+    return localStorage.getItem(TARGET_STORE) === 'aws' ? 'aws' : 'compose'
+  } catch {
+    return 'compose'
+  }
+}
+
+/** this target's saved design, or its starter */
+function loadDesign(target: TargetId): Design {
+  try {
+    const raw = localStorage.getItem(TARGETS[target].storeKey)
+    const d = raw ? migrateStored(JSON.parse(raw), target) : null
+    if (d) return d
   } catch {
     /* storage unavailable or corrupt: start fresh */
   }
-  return starterDesign()
+  return TARGETS[target].starter()
+}
+
+function saveDesign(d: Design) {
+  try {
+    localStorage.setItem(targetOf(d).storeKey, JSON.stringify(d))
+    localStorage.setItem(TARGET_STORE, targetOf(d).id)
+  } catch {
+    /* ignore */
+  }
 }
 
 export function Builder(props: Props) {
@@ -164,7 +182,8 @@ export function Builder(props: Props) {
 
 function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit, onKeepLink }: Props) {
   const rf = useReactFlow<SvcNode, LinkEdge>()
-  const [design, setDesign] = useState<Design>(() => fromLink ?? loadDesign())
+  const [design, setDesign] = useState<Design>(() => fromLink ?? loadDesign(lastTarget()))
+  const target = targetOf(design)
   const [sel, setSel] = useState<Sel>(null)
   const [tab, setTab] = useState<Tab>('inspect')
   const wrapper = useRef<HTMLDivElement>(null)
@@ -176,13 +195,7 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
       onLinkEdit?.(design)
       return
     }
-    const t = setTimeout(() => {
-      try {
-        localStorage.setItem(STORE, JSON.stringify(design))
-      } catch {
-        /* ignore */
-      }
-    }, 400)
+    const t = setTimeout(() => saveDesign(design), 400)
     return () => clearTimeout(t)
   }, [design, linked, onLinkEdit])
 
@@ -190,14 +203,14 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
   const makeShareLink = useCallback(async () => linkFor(await encodeDesign(designForShare(design)), window.location.href), [design])
 
   // generated files and checks depend on content only, never on where cards sit on the canvas
-  const contentKey = useMemo(() => JSON.stringify({ n: design.name, s: design.services.map(({ x: _x, y: _y, ...rest }) => rest), l: design.links, k: design.secrets }), [design])
-  const gen = useMemo(() => generate(design), [contentKey]) // eslint-disable-line react-hooks/exhaustive-deps
-  const issues = useMemo(() => validate(design, gen), [gen]) // eslint-disable-line react-hooks/exhaustive-deps
+  const contentKey = useMemo(() => JSON.stringify({ t: design.target, n: design.name, s: design.services.map(({ x: _x, y: _y, ...rest }) => rest), l: design.links, k: design.secrets }), [design])
+  const gen = useMemo(() => targetOf(design).generate(design), [contentKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const issues = useMemo(() => targetOf(design).validate(design, gen), [gen]) // eslint-disable-line react-hooks/exhaustive-deps
   const errors = issues.filter((i) => i.severity === 'error').length
   const warnings = issues.filter((i) => i.severity === 'warning').length
 
   // ---------- design mutations
-  const update = useCallback((fn: (d: Design) => Design) => setDesign((d) => ensureSecrets(fn(d))), [])
+  const update = useCallback((fn: (d: Design) => Design) => setDesign((d) => targetOf(d).prepare(fn(d))), [])
   const patchService = useCallback((id: string, patch: Partial<Service>) => update((d) => ({ ...d, services: d.services.map((s) => (s.id === id ? { ...s, ...patch } : s)) })), [update])
   const patchLink = useCallback((id: string, patch: Partial<Link>) => update((d) => ({ ...d, links: d.links.map((l) => (l.id === id ? { ...l, ...patch } : l)) })), [update])
   // ---------- delete with undo
@@ -281,12 +294,26 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
         const box = wrapper.current?.getBoundingClientRect()
         p = rf.screenToFlowPosition({ x: (box?.left ?? 0) + (box?.width ?? 800) / 2, y: (box?.top ?? 0) + (box?.height ?? 600) / 2 })
       }
-      const s = newService(templateId, design.services, p.x - 115, p.y - 36)
+      const s = target.newService(templateId, design.services, p.x - 115, p.y - 36)
       update((d) => ({ ...d, services: [...d.services, s] }))
       setSel({ type: 'svc', id: s.id })
       setTab('inspect')
     },
-    [design.services, rf, update],
+    [design.services, rf, update, target],
+  )
+
+  // each target keeps its own design: save this one now, open the other
+  const switchTarget = useCallback(
+    (to: TargetId) => {
+      if (linked || targetOf(designRef.current).id === to) return
+      saveDesign(designRef.current)
+      setDesign(loadDesign(to))
+      setSel(null)
+      setUndo(null)
+      setTab((t) => (t === 'load' ? 'inspect' : t))
+      setTimeout(() => rf.fitView({ padding: 0.2, duration: motionMs(400) }), 60)
+    },
+    [linked, rf],
   )
 
 
@@ -396,7 +423,7 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
   }, [live, design])
 
   // keyed on content, so dropping a card after a drag does not rebuild ctx (and re-render every card)
-  const proxyKey = design.services
+  const proxyKey = (target.id === 'compose' ? design.services : [])
     .filter((s) => templateById(s.template).role === 'proxy')
     .map((s) => s.id)
     .join(',')
@@ -417,7 +444,6 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
     }
   }
 
-  const groups = ['Entry', 'Apps', 'Data', 'Messaging', 'Observability'] as const
 
   return (
     <div className="ws builder">
@@ -427,7 +453,20 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
           <span>InfraLens</span>
         </button>
         <div className="topbar-project">
-          <span className="chip fmt">Builder · Docker Compose</span>
+          <div className="seg btarget" role="group" aria-label="What to generate">
+            {Object.values(TARGETS).map((t) => (
+              <button
+                key={t.id}
+                className={t.id === target.id ? 'on' : ''}
+                aria-pressed={t.id === target.id}
+                disabled={linked && t.id !== target.id}
+                onClick={() => switchTarget(t.id)}
+                title={linked && t.id !== target.id ? 'Keep the shared design first to switch targets' : `Generate ${t.label}. Each target keeps its own design.`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
           <input className="input bname mono" value={design.name} onChange={(e) => setDesign((d) => ({ ...d, name: e.target.value }))} aria-label="Project name" />
           {linked ? (
             <>
@@ -447,14 +486,16 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
           </button>
         </div>
         <div className="topbar-right">
-          <button className="btn" onClick={() => setTab('load')} title="Simulated load and throughput test">
-            <Gauge size={14} /> Load test
-          </button>
-          <button className="btn primary" onClick={() => onSimulate(gen.files, design.name)} disabled={!design.services.length} title="Open in the viewer and animate docker compose up">
-            <PlayCircle size={14} /> Simulate up
+          {target.loadTest ? (
+            <button className="btn" onClick={() => setTab('load')} title="Simulated load and throughput test">
+              <Gauge size={14} /> Load test
+            </button>
+          ) : null}
+          <button className="btn primary" onClick={() => onSimulate(gen.files, design.name)} disabled={!design.services.length} title={target.simulateTitle}>
+            <PlayCircle size={14} /> {target.simulateLabel}
           </button>
           <ShareButton makeLink={makeShareLink} what="design" />
-          <button className="btn icon" onClick={() => downloadZip(gen.files, design.name)} title="Download compose.yaml, .env, nginx config & Dockerfiles (.zip)">
+          <button className="btn icon" onClick={() => downloadZip(gen.files, design.name)} title={target.downloadTitle}>
             <Download size={15} />
           </button>
           <button className="btn icon" onClick={onTheme} title="Toggle theme">
@@ -468,11 +509,11 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
           <div className="bpalette-head">
             Components <span className="muted">drag onto the canvas</span>
           </div>
-          <div className="sidebar-scroll">
-            {groups.map((g) => (
+          <div className="sidebar-scroll" key={target.id}>
+            {target.groups.map((g) => (
               <div key={g} className="bpal-group">
                 <div className="bpal-title">{g}</div>
-                {TEMPLATES.filter((t) => t.group === g).map((t) => (
+                {target.palette.filter((t) => t.group === g).map((t) => (
                   <div
                     key={t.id}
                     className="bpal-item"
@@ -498,7 +539,7 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
                 className="bpal-item"
                 onClick={() => {
                   if (!design.services.length || confirm('Replace the canvas with the starter template?')) {
-                    setDesign(starterDesign())
+                    setDesign(target.starter())
                     setSel(null)
                     setUndo(null)
                     setTimeout(() => rf.fitView({ padding: 0.2, duration: motionMs(400) }), 60)
@@ -508,7 +549,7 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
                 <span className="bpal-icon">
                   <LayoutTemplate size={15} />
                 </span>
-                <span className="bpal-label">Web app starter</span>
+                <span className="bpal-label">{target.starterLabel}</span>
               </button>
               <button
                 className="bpal-item"
@@ -599,6 +640,18 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
             </button>
           </div>
           {tab === 'inspect' ? (
+            target.id === 'aws' ? (
+              <AwsInspector
+                design={design}
+                sel={sel}
+                issues={issues}
+                onService={patchService}
+                onLink={patchLink}
+                onDelete={removeSel}
+                onRename={(name) => setDesign((d) => ({ ...d, name }))}
+                onSelect={select}
+              />
+            ) : (
             <Inspector
               design={design}
               sel={sel}
@@ -609,10 +662,22 @@ function BuilderInner({ theme, onTheme, onExit, onSimulate, fromLink, onLinkEdit
               onRename={(name) => setDesign((d) => ({ ...d, name }))}
               onSelect={select}
             />
+            )
           ) : tab === 'files' ? (
-            <FilesPanel files={gen.files} projectName={design.name} />
+            <FilesPanel key={target.id} files={gen.files} projectName={design.name} hint={target.filesHint} />
           ) : tab === 'problems' ? (
-            <ProblemsPanel issues={issues} design={design} onSelect={select} />
+            <ProblemsPanel issues={issues} design={design} onSelect={select} failVerdict={target.failVerdict} />
+          ) : !target.loadTest ? (
+            <div className="bpanel-body bnoload">
+              <p>
+                <b>No load test for {target.label}.</b>
+              </p>
+              <p>
+                The load test models containers on one Docker host from their requests per second. On AWS, throughput depends on instance and task sizes, auto scaling, managed-service limits and account quotas, which a
+                model in the browser can't estimate honestly, so InfraLens doesn't show numbers for it.
+              </p>
+              <p className="muted">Switch to Docker Compose to model a stack, or load test the deployed app (for example with k6) after it is applied.</p>
+            </div>
           ) : (
             <LoadPanel
               design={design}

@@ -5,6 +5,8 @@ import { Icon } from '../../components/Icon'
 import { useReducedMotion } from '../../components/useReducedMotion'
 import { CATEGORIES } from '../../core/model/catalog'
 import { templateById } from './templates'
+import { awsTemplate } from './aws/templates'
+import { awsCount, awsSummary } from './aws/model'
 import { utilStatus } from './loadModel'
 import { BuilderContext, type LinkEdge, type SvcNode } from './context'
 
@@ -12,7 +14,9 @@ const fmtRps = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 
 
 export const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<SvcNode>) {
   const s = data.svc
-  const t = templateById(s.template)
+  const aws = awsTemplate(s.template)
+  const t = aws ?? templateById(s.template)
+  const count = aws ? awsCount(s) : s.replicas
   const { issues, live, onDeleteService } = useContext(BuilderContext)
   const sev = issues.get(s.id)
   const color = CATEGORIES[t.category].color
@@ -27,9 +31,16 @@ export const ServiceNode = memo(function ServiceNode({ data, selected }: NodePro
       <div className="bnode-text">
         <div className="bnode-name">
           {s.name}
-          {s.replicas > 1 ? <span className="nbadge">×{s.replicas}</span> : null}
+          {count !== undefined && count > 1 ? <span className="nbadge">×{count}</span> : null}
         </div>
-        <div className="bnode-sub">{s.build ? `build ./${s.name}` : s.image || 'no image'}</div>
+        <div className="bnode-sub">{aws ? awsSummary(s) : s.build ? `build ./${s.name}` : s.image || 'no image'}</div>
+        {aws ? (
+          <div className="bnode-chips">
+            <span className="bchip" title={`Becomes ${aws.resource}`}>
+              {aws.label}
+            </span>
+          </div>
+        ) : (
         <div className="bnode-chips">
           {s.hostPort ? <span className="bchip pub">:{s.hostPort}</span> : s.containerPort ? <span className="bchip">{s.containerPort}</span> : null}
           {s.healthcheck ? (
@@ -37,12 +48,13 @@ export const ServiceNode = memo(function ServiceNode({ data, selected }: NodePro
               <HeartPulse size={11} />
             </span>
           ) : null}
-          {s.volume && t.volumeMount ? (
+          {s.volume && !aws && templateById(s.template).volumeMount ? (
             <span className="bchip" title="Persistent volume">
               <HardDrive size={11} />
             </span>
           ) : null}
         </div>
+        )}
       </div>
       {!live && onDeleteService ? (
         <button

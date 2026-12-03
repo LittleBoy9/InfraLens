@@ -11,7 +11,9 @@ architecture diagram. Three modes:
   `aws cloudformation deploy` / a workflow run step by step.
 - **Builder** — drag-and-drop a Docker Compose stack; it generates a validated
   `compose.yaml`, `.env`, NGINX config and starter Dockerfiles, and runs a
-  *simulated* load/throughput test (queueing model) to find bottlenecks.
+  *simulated* load/throughput test (queueing model) to find bottlenecks. A second
+  target, **Terraform (AWS)**, generates a secure multi-file Terraform project from
+  AWS components (no load test there).
 - **Landing** — the marketing/start page with an animated hero demo.
 
 **Nothing leaves the browser; there is no backend.** That is the product pitch —
@@ -69,7 +71,7 @@ src/
     landing/               Landing.tsx, HeroDemo.tsx (animated code→diagram demo), landing.css
     viewer/                Workspace (top bar + state), Sidebar, DetailsPanel, SimBar, ExportMenu + exportDiagram.ts, diagram/ (React Flow canvas),
                            diff/ (compare mode: useCompare, CompareDialog, DiffBar, DiffSidebar, DiffDetails)
-    builder/               Builder, templates, design/generate, validate, loadModel, charts (see its CLAUDE.md)
+    builder/               Builder, targets (Compose | AWS), templates, design/generate, validate, loadModel, charts, aws/ (see its CLAUDE.md)
   components/              shared UI only: Logo, Icon (lucide map), CodeView (HCL/YAML/Dockerfile highlight), EdgeMarkers,
                            ScreenLoader (lazy-screen progress bar, fallback, chunk-load error boundary)
   lib/files.ts             reading uploads (FileList, drag-drop folders, .zip), skip rules
@@ -252,4 +254,5 @@ and each edge placed in its lowest common ancestor container (done in
   have, so it measures proxy / network / container limits, not the user's app.
 - ELK is ~1.5 MB minified (the worker script, loaded with the viewer); very large
   Detailed graphs still take seconds to lay out, just off the main thread.
-- Builder only targets Docker Compose; Terraform-for-AWS builder is a possible next step.
+- Builder targets: Docker Compose and Terraform for AWS. Terraform output is checked by our own
+  reader and checks, not by `terraform validate` (no CLI in the browser); other clouds are possible next steps.

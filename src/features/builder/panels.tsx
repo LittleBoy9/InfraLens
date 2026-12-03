@@ -10,7 +10,7 @@ import type { Issue } from './validate'
 
 /* ------------------------------------------------------------------ inputs */
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="bfield">
       <span className="bfield-l">{label}</span>
@@ -20,7 +20,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   )
 }
 
-function Num({ value, onChange, min, max, step, placeholder }: { value?: number; onChange: (v: number | undefined) => void; min?: number; max?: number; step?: number; placeholder?: string }) {
+export function Num({ value, onChange, min, max, step, placeholder }: { value?: number; onChange: (v: number | undefined) => void; min?: number; max?: number; step?: number; placeholder?: string }) {
   return (
     <input
       className="input"
@@ -35,7 +35,7 @@ function Num({ value, onChange, min, max, step, placeholder }: { value?: number;
   )
 }
 
-function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button type="button" className={`btoggle ${on ? 'on' : ''}`} onClick={() => onChange(!on)} aria-pressed={on}>
       <span className="btoggle-knob" />
@@ -46,7 +46,7 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 
 /* ------------------------------------------------------------------ inspector */
 
-interface InspectorProps {
+export interface InspectorProps {
   design: Design
   sel: { type: 'svc' | 'link'; id: string } | null
   issues: Issue[]
@@ -98,7 +98,7 @@ export function Inspector(props: InspectorProps) {
   )
 }
 
-function IssueList({ issues }: { issues: Issue[] }) {
+export function IssueList({ issues }: { issues: Issue[] }) {
   if (!issues.length) return null
   return (
     <div className="bissues-inline">
@@ -283,11 +283,11 @@ function LinkInspector({ design, l, issues, onLink, onDelete }: InspectorProps &
 
 /* ------------------------------------------------------------------ files */
 
-export function FilesPanel({ files, projectName }: { files: SourceFile[]; projectName: string }) {
+export function FilesPanel({ files, projectName, hint }: { files: SourceFile[]; projectName: string; hint: string }) {
   const [active, setActive] = useState(files[0]?.path ?? '')
   const [copied, setCopied] = useState(false)
   const f = files.find((x) => x.path === active) ?? files[0]
-  const lang = (p: string) => (p.endsWith('.yaml') ? 'yaml' : /Dockerfile$/.test(p) ? 'dockerfile' : 'text')
+  const lang = (p: string) => (p.endsWith('.yaml') ? 'yaml' : /Dockerfile$/.test(p) ? 'dockerfile' : /\.(tf|tfvars)(\.example)?$/.test(p) ? 'hcl' : 'text')
   const copy = async () => {
     if (!f) return
     try {
@@ -316,20 +316,18 @@ export function FilesPanel({ files, projectName }: { files: SourceFile[]; projec
         </button>
       </div>
       {f ? <CodeView code={f.content.replace(/\n$/, '')} lang={lang(f.path)} /> : null}
-      <p className="bfield-h">
-        Unzip, then run <code>docker compose up -d</code> in that folder. Folders with a starter Dockerfile need your app's source code next to it.
-      </p>
+      <p className="bfield-h">{hint}</p>
     </div>
   )
 }
 
 /* ------------------------------------------------------------------ problems */
 
-function SevIcon({ s }: { s: Issue['severity'] }) {
+export function SevIcon({ s }: { s: Issue['severity'] }) {
   return s === 'error' ? <CircleAlert size={15} /> : s === 'warning' ? <AlertTriangle size={15} /> : <Info size={15} />
 }
 
-export function ProblemsPanel({ issues, design, onSelect }: { issues: Issue[]; design: Design; onSelect: InspectorProps['onSelect'] }) {
+export function ProblemsPanel({ issues, design, onSelect, failVerdict }: { issues: Issue[]; design: Design; onSelect: InspectorProps['onSelect']; failVerdict: string }) {
   const errors = issues.filter((i) => i.severity === 'error').length
   const warnings = issues.filter((i) => i.severity === 'warning').length
   return (
@@ -337,7 +335,7 @@ export function ProblemsPanel({ issues, design, onSelect }: { issues: Issue[]; d
       <div className={`bverdict ${errors ? 'error' : warnings ? 'warning' : 'ok'}`}>
         {errors ? <CircleAlert size={18} /> : warnings ? <AlertTriangle size={18} /> : <Check size={18} />}
         <div>
-          <b>{errors ? `${errors} error${errors > 1 ? 's' : ''}: docker compose up would fail or misbehave` : warnings ? 'Valid, with warnings' : 'Valid: ready to run'}</b>
+          <b>{errors ? `${errors} error${errors > 1 ? 's' : ''}: ${failVerdict}` : warnings ? 'Valid, with warnings' : 'Valid: ready to run'}</b>
           <div className="muted">
             {errors} errors · {warnings} warnings · {issues.length - errors - warnings} tips
           </div>

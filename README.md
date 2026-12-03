@@ -37,6 +37,12 @@ Load-test numbers are estimates from each component's *Performance* settings (re
 
 The design is saved in your browser (localStorage) between visits.
 
+### Terraform (AWS) target
+
+Switch the top bar from **Docker Compose** to **Terraform (AWS)** (each target keeps its own design) and start from the **AWS web app starter** (VPC, 2 public + 2 private subnets, internet + NAT gateway, ALB, ECS Fargate service, RDS PostgreSQL, S3, CloudWatch logs) or an empty canvas. The palette has VPC, subnets, internet/NAT gateways, custom security groups, EC2, Auto Scaling groups, ECS clusters and Fargate services, Lambda, Application Load Balancers, RDS (PostgreSQL/MySQL), DynamoDB, ElastiCache Redis, S3, SQS, SNS, CloudFront, Route 53 records, IAM roles, KMS keys, Secrets Manager secrets, CloudWatch log groups and alarms.
+
+Connections mean "uses / sits in" and become real references: subnet placement, security group rules between connected tiers only, target groups and listeners, env vars such as `DB_HOST` / `BUCKET_NAME` / `QUEUE_URL` for Fargate and Lambda, least-privilege IAM statements for S3 / SQS / SNS / DynamoDB / secrets, queue triggers and topic subscriptions. The generated project (`versions.tf` with pinned providers, `variables.tf`, one file per area, `outputs.tf`, `terraform.tfvars.example`) uses secure defaults: encrypted storage, S3 public access blocked, private databases with RDS-managed passwords, `deletion_protection` variable, IMDSv2, `default_tags`, no secrets in code. Validation covers subnet ranges, two-zone requirements, public/private placement, missing NAT or internet gateway, IAM roles, Fargate sizes and more, and the generated code is re-read by the viewer's security checks. **Simulate apply** animates `terraform apply` in the viewer. There is no load test for this target (no honest browser model for AWS throughput).
+
 ## Real load tests (optional local helper)
 
 The web app has no backend and stays that way. To measure a design for real, run a small helper program on **your own machine**; the Load tab's **Real (local helper)** mode talks to it on `127.0.0.1` only after you click **Connect**.
@@ -127,7 +133,7 @@ src/
 ├── features/
 │   ├── landing/          start page (animated hero demo, upload, examples)
 │   ├── viewer/           diagram workspace: canvas, sidebar, details panel, simulation bar, diff/ (compare mode)
-│   └── builder/          drag-and-drop Compose builder, generator, validator, load model
+│   └── builder/          drag-and-drop builder (Compose + Terraform for AWS), generators, validators, load model
 ├── components/           shared UI (Logo, Icon, CodeView, EdgeMarkers, ScreenLoader)
 ├── lib/files.ts          reading uploads: files, folders, .zip
 ├── samples/              example projects (AWS, Azure, GCP, Docker, Kubernetes, Helm, Kustomize, CloudFormation, GitHub Actions, a plan JSON)

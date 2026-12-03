@@ -1096,3 +1096,53 @@ button.bpal-item {
 .bundo .btn {
   height: 28px;
 }
+
+/* ---------------- targets (Docker Compose | Terraform AWS) */
+.btarget button {
+  height: 24px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.btarget button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.bconns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bconn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text);
+}
+.bconn:hover {
+  border-color: var(--border-strong);
+}
+.bconn .mono {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.bconn.none {
+  border-style: dashed;
+}
+.bnoload {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.bnoload p {
+  margin: 0;
+}

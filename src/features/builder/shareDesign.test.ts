@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { generate, starterDesign } from './design'
 import { designForShare, designFromShare } from './shareDesign'
 import { decodeShare, encodeDesign } from '../../lib/share'
+import { awsStarterDesign } from './aws/model'
+import { generateAws } from './aws/generate'
 
 describe('builder share links', () => {
   it('round-trips the starter design through a link, with fresh secrets', async () => {
@@ -50,5 +52,41 @@ describe('builder share links', () => {
     const d = designFromShare(raw)!
     expect('__proto__x' in d).toBe(false)
     expect(d.services.every((s) => !('extra' in s))).toBe(true)
+  })
+})
+
+describe('builder share links: targets', () => {
+  it('reads links made before targets as Compose designs', () => {
+    const old = JSON.parse(JSON.stringify(designForShare(starterDesign())))
+    expect('target' in old).toBe(false)
+    const d = designFromShare(old)!
+    expect(d.target).toBeUndefined()
+    expect(d.services.map((s) => s.name)).toEqual(starterDesign().services.map((s) => s.name))
+    expect(designFromShare({ ...old, target: 'compose' })?.target).toBeUndefined()
+  })
+
+  it('round-trips a Terraform (AWS) design with its settings', async () => {
+    const d = awsStarterDesign()
+    d.services.find((s) => s.name === 'db')!.props!.multiAz = true
+    const r = await decodeShare('#' + (await encodeDesign(designForShare(d))))
+    if (r?.kind !== 'design') throw new Error('expected a design')
+    const back = designFromShare(r.design)!
+    expect(back).toEqual(d)
+    expect(generateAws(back).files).toEqual(generateAws(d).files)
+  })
+
+  it('rejects mixed or malformed Terraform designs', () => {
+    const aws = JSON.parse(JSON.stringify(designForShare(awsStarterDesign())))
+    const compose = JSON.parse(JSON.stringify(designForShare(starterDesign())))
+    const bad: unknown[] = [
+      { ...aws, target: 'pulumi' },
+      { ...aws, target: undefined }, // AWS components in a Compose design
+      { ...compose, target: 'aws' }, // Compose components in an AWS design
+      { ...aws, services: [{ ...aws.services[0], props: 'x' }] },
+      { ...aws, services: [{ ...aws.services[0], props: { cidr: { nested: true } } }] },
+      { ...aws, services: [{ ...aws.services[0], props: { 'bad key': 1 } }] },
+      { ...aws, services: [{ ...aws.services[0], props: { n: 'x'.repeat(5000) } }] },
+    ]
+    for (const b of bad) expect(designFromShare(JSON.parse(JSON.stringify(b)))).toBeNull()
   })
 })
