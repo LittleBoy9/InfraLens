@@ -28,8 +28,46 @@ ${container.replace(/^/gm, '          ')}
 `
 const secure = 'securityContext:\n  runAsNonRoot: true'
 
+describe('k8s-no-probes', () => {
+  it.each(['Deployment', 'StatefulSet', 'DaemonSet'])('flags a %s container without readiness on its own line', (kind) => {
+    const yaml = deploy().replace('kind: Deployment', `kind: ${kind}`)
+    expect(run(yaml, 'k8s-no-probes')).toMatchObject([
+      { nodeId: `k8s.default.${kind}.app`, file: 'k8s/app.yaml', line: 14, severity: 'low', title: 'No readiness probe' },
+    ])
+  })
+
+  it.each(['httpGet: { path: /ready, port: 8080 }', 'tcpSocket: { port: 5432 }', 'exec: { command: [cat, /tmp/ready] }'])('accepts a readiness probe using %s', (probe) => {
+    expect(run(deploy(`readinessProbe:\n  ${probe}`), 'k8s-no-probes')).toEqual([])
+  })
+
+  it('does not treat a liveness or startup probe as a readiness check', () => {
+    const yaml = deploy('livenessProbe: { tcpSocket: { port: 8080 } }\nstartupProbe: { tcpSocket: { port: 8080 } }')
+    expect(run(yaml, 'k8s-no-probes')).toHaveLength(1)
+  })
+
+  it('treats an empty YAML readiness value as absent', () => {
+    expect(run(deploy('readinessProbe:'), 'k8s-no-probes')).toHaveLength(1)
+  })
+
+  it('skips Jobs and CronJobs', () => {
+    const job = deploy().replace('apps/v1', 'batch/v1').replace('kind: Deployment', 'kind: Job')
+    const cron = 'apiVersion: batch/v1\nkind: CronJob\nmetadata: { name: nightly }\nspec:\n  schedule: "0 0 * * *"\n  jobTemplate:\n    spec:\n      template:\n        spec:\n          containers:\n            - name: task\n              image: busybox:1\n'
+    expect(run(job, 'k8s-no-probes')).toEqual([])
+    expect(run(cron, 'k8s-no-probes')).toEqual([])
+  })
+
+  it('ignores init containers and points to the unready regular container in a mixed pod', () => {
+    const ready = deploy('readinessProbe: { httpGet: { path: /ready, port: 8080 } }', 'initContainers:\n  - name: setup\n    image: busybox:1')
+    expect(run(ready, 'k8s-no-probes')).toEqual([])
+    const yaml = `${ready}        - name: worker\n          image: ghcr.io/acme/worker:1.0.0\n`
+    expect(run(yaml, 'k8s-no-probes')).toMatchObject([
+      { nodeId: 'k8s.default.Deployment.app', title: 'No readiness probe (container worker)', line: yaml.split('\n').findIndex((line) => line.includes('name: worker')) + 1 },
+    ])
+  })
+})
+
 describe('Kubernetes sample (each hit is justified in the PR)', () => {
-  it('committed Secret values, no non-root requirement, Postgres without a memory limit, web/api without a NetworkPolicy', () => {
+  it('committed Secret values, no non-root requirement, Postgres without a memory limit, web/api without a NetworkPolicy, web/Postgres without readiness probes', () => {
     expect(runChecks(buildProject(kubernetesSample)).map((f) => `${f.ruleId} ${f.nodeId}`)).toEqual([
       'k8s-secret-in-manifest k8s.shop.Secret.postgres-credentials',
       'k8s-secret-in-manifest k8s.shop.Secret.shop-tls',
@@ -37,8 +75,10 @@ describe('Kubernetes sample (each hit is justified in the PR)', () => {
       'k8s-root-user k8s.shop.Deployment.api',
       'k8s-root-user k8s.shop.StatefulSet.postgres',
       'k8s-no-memory-limit k8s.shop.StatefulSet.postgres',
+      'k8s-no-probes k8s.shop.StatefulSet.postgres',
       'k8s-no-network-policy k8s.shop.Deployment.web',
       'k8s-root-user k8s.shop.Deployment.web',
+      'k8s-no-probes k8s.shop.Deployment.web',
     ])
   })
 })

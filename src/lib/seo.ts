@@ -49,7 +49,7 @@ export const FEATURES: { title: string; text: string }[] = [
   { title: 'Diagram from code', text: 'Easy view shows the architecture (resources grouped by network); Detailed view shows every variable, output and reference.' },
   { title: 'Plain-English explanations', text: 'Click any block to see what it is, what it depends on, what depends on it and the exact source lines.' },
   { title: 'Deploy simulation', text: 'Replays `tofu apply`, `docker compose up`, `docker build` or `kubectl apply` step by step in dependency order.' },
-  { title: 'Security hints', text: 'Offline checks for open admin ports, public buckets and databases, unencrypted storage, privileged containers, committed secrets, wildcard RBAC and more.' },
+  { title: 'Security hints', text: 'Offline checks for open admin ports, public buckets and databases, unencrypted storage, privileged containers, missing Kubernetes readiness probes, committed secrets, wildcard RBAC and more.' },
   { title: 'Compare versions', text: 'Load two versions of a project and see what a change adds, removes or modifies, block by block.' },
   { title: 'Visual builder', text: 'Drag and drop a Docker Compose stack or AWS infrastructure and get validated compose.yaml or Terraform files with secure defaults.' },
   { title: 'Load testing', text: 'Load-test a Compose design with a queueing model, or for real with Docker and k6 through an optional local helper.' },

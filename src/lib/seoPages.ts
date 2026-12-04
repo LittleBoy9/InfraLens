@@ -190,7 +190,7 @@ spec:
       'Deployments, StatefulSets, DaemonSets, Jobs, CronJobs and Pods with images and replicas.',
       'Services, Ingress with TLS, HorizontalPodAutoscalers, NetworkPolicies, RBAC, CRDs and custom resources.',
       'Helm charts and Kustomize overlays are rendered in the browser first.',
-      'Security hints: privileged pods, host namespaces, hostPath mounts, root users, missing memory limits, committed Secrets, pods without a NetworkPolicy and wildcard RBAC.',
+      'Security hints: privileged pods, host namespaces, hostPath mounts, root users, missing memory limits and readiness probes, committed Secrets, pods without a NetworkPolicy and wildcard RBAC.',
     ],
     faq: [
       { q: 'How do I visualize Kubernetes YAML?', a: 'Drop the manifests on InfraLens. Namespaces become boxes, and Services, Ingress, config and secrets are linked to the workloads that use them.' },
@@ -350,7 +350,7 @@ jobs:
     bullets: [
       'Terraform (AWS, Azure, GCP): internet-open admin and database ports, public buckets and databases, unencrypted storage, IAM * on *, hard-coded secrets.',
       'Docker Compose and Dockerfiles: privileged containers, docker.sock mounts, root users, curl | sh, unpinned images, plain-text secrets.',
-      'Kubernetes: privileged pods, host namespaces, hostPath, root users, missing limits, committed Secrets, missing NetworkPolicies, wildcard RBAC.',
+      'Kubernetes: privileged pods, host namespaces, hostPath, root users, missing limits and readiness probes, committed Secrets, missing NetworkPolicies, wildcard RBAC.',
       'CloudFormation and GitHub Actions rules too. Only values fixed in the code are checked, so variables are never guessed.',
     ],
     faq: [

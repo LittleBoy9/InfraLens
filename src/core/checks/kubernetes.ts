@@ -271,6 +271,17 @@ export const KUBERNETES_RULES: Rule[] = [
     ),
   },
   {
+    id: 'k8s-no-probes', format: 'kubernetes', severity: 'low', title: 'No readiness probe',
+    why: 'Without a readinessProbe, Kubernetes Services can send traffic to this container before the application is ready or while it cannot serve requests. A liveness or startup probe does not replace this ongoing readiness check.',
+    fix: 'Add a readiness check that reflects whether this application can serve traffic. For an HTTP app with a /ready endpoint on port 8080:\nreadinessProbe:\n  httpGet:\n    path: /ready\n    port: 8080\n  periodSeconds: 5\nUse the endpoint and port your app actually exposes, or choose an appropriate tcpSocket, exec or grpc probe.',
+    check: perWorkload((w) => {
+      if (!['Deployment', 'StatefulSet', 'DaemonSet'].includes(w.kind)) return []
+      return w.containers
+        .filter((c) => c.at.includes('containers') && c.c.readinessProbe == null)
+        .map((c) => ({ nodeId: w.nodeId, line: w.line(...c.at), title: `No readiness probe${inC(w, c)}` }))
+    }),
+  },
+  {
     id: 'k8s-image-tag', format: 'kubernetes', severity: 'low', title: 'Image not pinned to a version',
     why: 'Without a tag (or with :latest) each pod start can pull a different version, so replicas of the same Deployment may run different code and a rollback does not roll anything back.',
     fix: 'Pin a version, e.g. image: ghcr.io/acme/api:2.4.1 (or a digest, …@sha256:…).',
