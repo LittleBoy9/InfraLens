@@ -4,6 +4,7 @@ import type { SourceFile } from './core/model/build'
 import type { ViewMode } from './core/model/view'
 import { detectFormat } from './core/adapters/detect'
 import { decodeShare, isShareHash, SHARE_ERRORS } from './lib/share'
+import { EXAMPLES, parseDeepLink } from './samples/registry'
 import { Landing } from './features/landing/Landing'
 import type { Design } from './features/builder/design'
 import { ScreenBoundary, ScreenFallback, ScreenProgress } from './components/ScreenLoader'
@@ -38,7 +39,10 @@ export default function App() {
   const [building, setBuilding] = useState(false)
   // share links (#v1:p=… / #v1:b=…): decoded on start and when the fragment changes. The hash stays
   // in the address bar so a reload reopens the same thing; going back to the start page clears it.
-  const [opening, setOpening] = useState(() => isShareHash(window.location.hash))
+  const [opening, setOpening] = useState(() => {
+    const deep = parseDeepLink(window.location.hash)
+    return isShareHash(window.location.hash) || (!!deep && 'example' in deep)
+  })
   const [shareError, setShareError] = useState<string | null>(null)
   /** builder design opened from a link (kept out of localStorage until the user keeps it) */
   const [linkedDesign, setLinkedDesign] = useState<Design | null>(null)
@@ -58,6 +62,43 @@ export default function App() {
     let live = true
     const openLink = async () => {
       const hash = window.location.hash
+      // clean deep links for guides and posts: #example=<id> opens a sample, #builder[=aws] the builder
+      const deep = parseDeepLink(hash)
+      if (deep && 'example' in deep) {
+        const ex = EXAMPLES[deep.example]
+        setOpening(true)
+        preloadScreen('viewer')
+        const files = await ex.load().catch(() => null)
+        if (!live || hash !== window.location.hash) return
+        setOpening(false)
+        if (!files) {
+          setShareError(SHARE_ERRORS.corrupt)
+          clearHash()
+          return
+        }
+        setShareError(null)
+        setTarget('viewer')
+        setLinkKey((k) => k + 1)
+        setBuilding(false)
+        setLoaded({ files, name: ex.name, mode: ex.mode })
+        return
+      }
+      if (deep && 'builder' in deep) {
+        try {
+          // same key as TARGET_STORE in features/builder/targets.ts (not imported: keeps the builder out of the landing chunk)
+          localStorage.setItem('infralens-builder-target', deep.builder)
+        } catch {
+          /* storage unavailable: the builder opens on its default target */
+        }
+        preloadScreen('builder')
+        setShareError(null)
+        setTarget('builder')
+        setLinkKey((k) => k + 1)
+        setLoaded(null)
+        setLinkedDesign(null)
+        setBuilding(true)
+        return
+      }
       if (!isShareHash(hash)) return
       setOpening(true)
       const r = await decodeShare(hash).catch(() => ({ kind: 'error' as const, message: SHARE_ERRORS.corrupt }))
