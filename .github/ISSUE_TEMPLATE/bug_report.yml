@@ -1,0 +1,48 @@
+name: Bug report
+description: Something is drawn wrong, crashes or doesn't work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please **don't paste secrets** (passwords, tokens, keys) — trim the code to the smallest example that shows the problem.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what did you see instead?
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Code that reproduces it
+      description: The smallest Terraform / Compose / Dockerfile / Kubernetes / CloudFormation / workflow snippet that shows the problem. A share link (Share button in the app) works too.
+      render: text
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Viewer (diagram, details, simulation)
+        - Parsing / a specific format
+        - Security hints
+        - Builder (Compose)
+        - Builder (Terraform for AWS)
+        - Export / share links
+        - Local load-test helper
+        - Website / guides
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: e.g. Chrome 140 on macOS 15
+  - type: textarea
+    id: console
+    attributes:
+      label: Console errors
+      description: Anything red in the browser console (F12 → Console).
+      render: text

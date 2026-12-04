@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/LittleBoy9/InfraLens/discussions
+    about: Ask a question or share how you use InfraLens.
+  - name: Report a security vulnerability
+    url: https://github.com/LittleBoy9/InfraLens/security/advisories/new
+    about: Please report security issues privately, not as a public issue.
+  - name: Try InfraLens
+    url: https://littleboy9.github.io/InfraLens/
+    about: The live app, with examples you can open in one click.
