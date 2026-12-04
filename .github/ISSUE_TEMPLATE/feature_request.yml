@@ -1,0 +1,22 @@
+name: Feature request
+description: An idea to make InfraLens more useful
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem or workflow, not just the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: This works without sending code or requests anywhere (InfraLens has no backend and makes no third-party requests).
+          required: true

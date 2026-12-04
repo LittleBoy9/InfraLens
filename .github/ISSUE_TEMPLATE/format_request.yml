@@ -1,0 +1,24 @@
+name: New format request
+description: Ask for another infrastructure-as-code format (Pulumi, Bicep, Ansible, Nomad …)
+labels: [enhancement, new-format]
+body:
+  - type: input
+    id: format
+    attributes:
+      label: Format
+      placeholder: e.g. Azure Bicep
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files and an example
+      description: Which files would you upload, and a small example of what they look like.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: see
+    attributes:
+      label: What should the diagram show?
+      description: Which objects matter, how they connect, and the deploy order if there is one.
