@@ -68,6 +68,20 @@ export const FORMATS: { name: string; files: string }[] = [
   { name: 'GitHub Actions', files: '.github/workflows/*.yml, action.yml' },
 ]
 
+/** the search-intent guide pages (src/lib/seoPages.ts); kept here so the landing chunk stays small */
+export const GUIDES: { slug: string; name: string }[] = [
+  { slug: 'terraform-diagram', name: 'Terraform diagram generator' },
+  { slug: 'terraform-plan-visualizer', name: 'Terraform plan visualizer' },
+  { slug: 'docker-compose-visualizer', name: 'Docker Compose visualizer' },
+  { slug: 'kubernetes-diagram', name: 'Kubernetes diagram generator' },
+  { slug: 'helm-chart-visualizer', name: 'Helm chart and Kustomize visualizer' },
+  { slug: 'cloudformation-diagram', name: 'CloudFormation diagram generator' },
+  { slug: 'github-actions-visualizer', name: 'GitHub Actions workflow visualizer' },
+  { slug: 'iac-security-scanner', name: 'Infrastructure-as-code security checks' },
+  { slug: 'terraform-generator', name: 'Visual Terraform generator for AWS' },
+  { slug: 'docker-compose-generator', name: 'Docker Compose generator' },
+]
+
 export interface Faq {
   q: string
   a: string
@@ -208,6 +222,8 @@ export function staticContent(): string {
       <ul>${FEATURES.map((f) => `<li><strong>${esc(f.title)}</strong>: ${inline(f.text)}</li>`).join('')}</ul>
       <h2>Frequently asked questions</h2>
       ${FAQ.map((f) => `<h3>${esc(f.q)}</h3><p>${inline(f.a)}</p>`).join('\n      ')}
+      <h2>Guides</h2>
+      <ul>${GUIDES.map((g) => `<li><a href="${abs(`${g.slug}/`)}">${esc(g.name)}</a></li>`).join('')}</ul>
       <p><a href="${SITE.repo}">Source code on GitHub</a> · ${esc(SITE.license)} license</p>
     </main>`
 }
@@ -219,7 +235,7 @@ export function robotsTxt(): string {
 }
 
 export function sitemapXml(lastmod: string): string {
-  const urls = [SITE.url, abs('llms.txt')]
+  const urls = [SITE.url, ...GUIDES.map((g) => abs(`${g.slug}/`)), abs('llms.txt'), abs('llms-full.txt')]
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url><loc>${u}</loc><lastmod>${lastmod}</lastmod></url>`).join('\n')}
@@ -246,8 +262,17 @@ ${FORMATS.map((f) => `- ${f.name}: ${plain(f.files)}`).join('\n')}
 
 ${FEATURES.map((f) => `- ${f.title}: ${plain(f.text)}`).join('\n')}
 
+## Guides
+
+${GUIDES.map((g) => `- [${g.name}](${abs(`${g.slug}/`)})`).join('\n')}
+
 ## FAQ
 
 ${FAQ.map((f) => `### ${f.q}\n\n${plain(f.a)}`).join('\n\n')}
+
+## More
+
+- [Full documentation for LLMs](${abs('llms-full.txt')})
+- [README](${SITE.repo}#readme)
 `
 }
