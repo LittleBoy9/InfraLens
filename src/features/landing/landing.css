@@ -246,7 +246,6 @@
   text-align: right;
   padding-right: 14px;
   color: var(--text-3);
-  opacity: 0.5;
 }
 .hl-k {
   color: var(--text);
@@ -832,6 +831,7 @@
 .lp-footer-links {
   margin-left: auto;
   display: flex;
+  align-items: center;
   gap: 4px;
 }
 .lp-footer-links button {
@@ -1060,4 +1060,56 @@
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--panel-2);
+}
+
+/* =============================== GitHub link + footer guides */
+.lp-star {
+  text-decoration: none;
+}
+.lp-star span {
+  font-weight: 550;
+}
+/* same look as the footer's buttons */
+.lp-footer-links a {
+  color: var(--text-2);
+  padding: 4px 8px;
+  font: inherit;
+  line-height: normal;
+  text-decoration: none;
+}
+.lp-footer-links a:hover {
+  color: var(--text);
+}
+.lp-guides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 18px;
+  font-size: 13px;
+}
+.lp-guides-h {
+  width: 100%;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.lp-guides a {
+  color: var(--text-2);
+  text-decoration: none;
+}
+.lp-guides a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.lp-legal {
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+@media (max-width: 720px) {
+  .lp-star span {
+    display: none;
+  }
 }
