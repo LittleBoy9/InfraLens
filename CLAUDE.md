@@ -155,6 +155,17 @@ opened in the viewer ("Simulate up") through the same `buildProject` path.
   emits `robots.txt` (search + answer-engine crawlers allowed), `sitemap.xml` and `llms.txt`.
   The landing page renders the same `FAQ` visibly (Google requires FAQ structured data to be
   visible). Keep every claim true to the shipped app; update it when a format/feature lands.
+- **Guide pages** (`src/lib/seoPages.ts`, `SEO_PAGES`): one static, crawler-friendly page per
+  search intent (`terraform-diagram/`, `docker-compose-visualizer/`, `github-actions-visualizer/` …)
+  emitted by the same plugin as `<slug>/index.html`, each with its own title/description,
+  canonical, OG tags, JSON-LD (WebPage + BreadcrumbList + FAQPage), a screenshot from
+  `docs/images/` (copied to `images/` at build), a code excerpt, FAQ and links to every other
+  guide. `GUIDES` in `seo.ts` mirrors the slugs/names for the landing footer and home crawl links
+  (a test keeps them equal). Also emitted: `404.html` (noindex) and `llms-full.txt`.
+- **Deep links** (`src/samples/registry.ts`): `#example=<id>` opens a sample (aws, azure, gcp,
+  docker, kubernetes, helm, kustomize, cloudformation, githubActions, tfplan; each a lazy chunk)
+  and `#builder` / `#builder=aws` opens the builder on a target. `App.tsx` handles them before
+  share links. Use them in guides, the README and posts.
   `public/og-image.png` (1200×630, the landing hero) and the icons are committed assets.
 - **License**: GNU AGPL-3.0 (`LICENSE`, `"license": "AGPL-3.0-only"` in package.json).
 
@@ -254,5 +265,6 @@ and each edge placed in its lowest common ancestor container (done in
   have, so it measures proxy / network / container limits, not the user's app.
 - ELK is ~1.5 MB minified (the worker script, loaded with the viewer); very large
   Detailed graphs still take seconds to lay out, just off the main thread.
-- Builder targets: Docker Compose and Terraform for AWS. Terraform output is checked by our own
-  reader and checks, not by `terraform validate` (no CLI in the browser); other clouds are possible next steps.
+- Builder targets: Docker Compose and Terraform for AWS. In the browser, Terraform output is checked by
+  our own reader and checks (no CLI there); the AWS starter and an every-component design passed a real
+  `terraform init && terraform validate` (hashicorp/terraform:1.13 in Docker). Other clouds are possible next steps.

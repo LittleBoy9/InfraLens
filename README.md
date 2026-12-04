@@ -136,6 +136,10 @@ It prints a pairing token. Paste it in **Builder → Load → Real (local helper
 
 **Online**: open **[https://littleboy9.github.io/InfraLens](https://littleboy9.github.io/InfraLens/)**, then drop a folder, a `.zip` of your repository or single files on the page (or open one of the examples).
 
+**Try an example in one click**: [Terraform on AWS](https://littleboy9.github.io/InfraLens/#example=aws) · [Terraform plan](https://littleboy9.github.io/InfraLens/#example=tfplan) · [Docker Compose](https://littleboy9.github.io/InfraLens/#example=docker) · [Kubernetes](https://littleboy9.github.io/InfraLens/#example=kubernetes) · [Helm chart](https://littleboy9.github.io/InfraLens/#example=helm) · [Kustomize](https://littleboy9.github.io/InfraLens/#example=kustomize) · [CloudFormation](https://littleboy9.github.io/InfraLens/#example=cloudformation) · [GitHub Actions](https://littleboy9.github.io/InfraLens/#example=githubActions) · [Compose builder](https://littleboy9.github.io/InfraLens/#builder) · [Terraform (AWS) builder](https://littleboy9.github.io/InfraLens/#builder=aws)
+
+**Guides**: [Terraform diagram generator](https://littleboy9.github.io/InfraLens/terraform-diagram/) · [Terraform plan visualizer](https://littleboy9.github.io/InfraLens/terraform-plan-visualizer/) · [Docker Compose visualizer](https://littleboy9.github.io/InfraLens/docker-compose-visualizer/) · [Kubernetes diagram](https://littleboy9.github.io/InfraLens/kubernetes-diagram/) · [Helm and Kustomize](https://littleboy9.github.io/InfraLens/helm-chart-visualizer/) · [CloudFormation diagram](https://littleboy9.github.io/InfraLens/cloudformation-diagram/) · [GitHub Actions visualizer](https://littleboy9.github.io/InfraLens/github-actions-visualizer/) · [IaC security checks](https://littleboy9.github.io/InfraLens/iac-security-scanner/) · [Terraform generator](https://littleboy9.github.io/InfraLens/terraform-generator/) · [Docker Compose generator](https://littleboy9.github.io/InfraLens/docker-compose-generator/)
+
 **Locally** (Node 20+):
 
 ```bash

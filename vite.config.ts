@@ -1,12 +1,16 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
+import { readFileSync } from 'node:fs'
 import { configDefaults } from 'vitest/config'
 import { headTags, llmsTxt, robotsTxt, sitemapXml, staticContent } from './src/lib/seo.ts'
+import { llmsFullTxt, notFoundHtml, pageHtml, SEO_PAGES } from './src/lib/seoPages.ts'
 
 /**
- * SEO / AEO from src/lib/seo.ts: <head> tags + JSON-LD, crawler-readable landing text inside
- * #root (React replaces it on mount), and robots.txt / sitemap.xml / llms.txt in the build.
+ * SEO / AEO from src/lib/seo.ts + seoPages.ts: <head> tags + JSON-LD, crawler-readable landing
+ * text inside #root (React replaces it on mount), the static search-intent guide pages
+ * (<slug>/index.html) with their screenshots, a 404, and robots.txt / sitemap.xml / llms.txt /
+ * llms-full.txt in the build.
  */
 function seoPlugin(): Plugin {
   return {
@@ -19,6 +23,13 @@ function seoPlugin(): Plugin {
       this.emitFile({ type: 'asset', fileName: 'robots.txt', source: robotsTxt() })
       this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemapXml(lastmod) })
       this.emitFile({ type: 'asset', fileName: 'llms.txt', source: llmsTxt() })
+      this.emitFile({ type: 'asset', fileName: 'llms-full.txt', source: llmsFullTxt() })
+      this.emitFile({ type: 'asset', fileName: '404.html', source: notFoundHtml() })
+      for (const p of SEO_PAGES) this.emitFile({ type: 'asset', fileName: `${p.slug}/index.html`, source: pageHtml(p) })
+      // the screenshots the guide pages show (also used by the README), emitted once each
+      for (const img of new Set(SEO_PAGES.map((p) => p.image))) {
+        this.emitFile({ type: 'asset', fileName: `images/${img}.png`, source: readFileSync(new URL(`./docs/images/${img}.png`, import.meta.url)) })
+      }
     },
   }
 }

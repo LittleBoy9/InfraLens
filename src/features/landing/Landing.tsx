@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowRight, ArrowUpRight, Blocks, ClipboardPaste, FileArchive, FolderOpen, Gauge, Layers, Lock, Moon, MousePointerClick, PlayCircle, ShieldCheck, Sun, Upload,
+  ArrowRight, ArrowUpRight, Blocks, ClipboardPaste, FileArchive, FolderOpen, Gauge, Layers, Lock, Moon, MousePointerClick, PlayCircle, ShieldCheck, Star, Sun, Upload,
 } from 'lucide-react'
 import type { SourceFile } from '../../core/model/build'
 import { readDataTransfer, readFileList } from '../../lib/files'
@@ -13,7 +13,7 @@ import { dockerSample } from '../../samples/docker'
 import { kubernetesSample } from '../../samples/kubernetes'
 import { cloudformationSample } from '../../samples/cloudformation'
 import { detectFormat } from '../../core/adapters/detect'
-import { FAQ } from '../../lib/seo'
+import { FAQ, GUIDES, SITE } from '../../lib/seo'
 import './landing.css'
 
 interface Props {
@@ -143,6 +143,9 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
             <button onClick={() => go('faq')}>FAQ</button>
           </nav>
           <div className="lp-nav-right">
+            <a className="btn ghost lp-star" href={SITE.repo} target="_blank" rel="noopener" title="InfraLens is open source: star it on GitHub">
+              <Star size={15} /> <span>GitHub</span>
+            </a>
             <button className="btn ghost icon" onClick={onTheme} title="Toggle theme" aria-label="Toggle theme">
               {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             </button>
@@ -453,8 +456,18 @@ export function Landing({ onLoad, onBuild, onPreload, theme, onTheme }: Props) {
             <button onClick={() => go('upload')}>Upload</button>
             <button onClick={onBuild} data-preload="builder">Builder</button>
             <button onClick={() => go('examples')}>Examples</button>
+            <a href={SITE.repo} target="_blank" rel="noopener">GitHub</a>
           </span>
         </div>
+        <nav className="lp-wrap lp-guides" aria-label="Guides">
+          <span className="lp-guides-h">Guides</span>
+          {GUIDES.map((g) => (
+            <a key={g.slug} href={`${g.slug}/`}>
+              {g.name}
+            </a>
+          ))}
+        </nav>
+        <div className="lp-wrap lp-legal">Free and open source under the GNU AGPL-3.0.</div>
       </footer>
 
       {paste !== null ? (
